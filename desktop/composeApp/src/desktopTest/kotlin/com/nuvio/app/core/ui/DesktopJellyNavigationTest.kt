@@ -123,13 +123,13 @@ class DesktopJellyNavigationTest {
                                 },
                                 icon = if (withProfile && index == 3 || onLibraryPosition != null && index == 2) null else icons[index],
                                 content = if (onLibraryPosition != null && index == 2) {
-                                    {
+                                    { _, _ ->
                                         Box(Modifier.size(18.dp).onGloballyPositioned {
                                             onLibraryPosition(it.positionInRoot().x)
                                         })
                                     }
                                 } else if (withProfile && index == 3) {
-                                    { onClick ->
+                                    { onClick, _ ->
                                         Box(
                                             Modifier.size(26.dp).background(Color.Gray)
                                                 .clickable(onClick = onClick)

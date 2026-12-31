@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -30,7 +31,7 @@ class DetailActionButtonsTest {
                 CompositionLocalProvider(LocalIsControllerNavigationActive provides navigating) {
                     DetailActionButtons(
                         actionsMenuLabel = "More actions",
-                        secondaryActions = listOf(DetailSecondaryAction("Watched", Icons.Default.CheckCircle, onClick = {})),
+                        secondaryActions = listOf(DetailSecondaryAction("Watched", rememberVectorPainter(Icons.Default.CheckCircle), onClick = {})),
                     )
                 }
             }
@@ -51,7 +52,7 @@ class DetailActionButtonsTest {
                 DetailActionButtons(
                     actionsMenuLabel = "More actions",
                     secondaryActions = listOf(
-                        DetailSecondaryAction("Mark watched", Icons.Default.CheckCircle, onClick = { clicks++ }),
+                        DetailSecondaryAction("Mark watched", rememberVectorPainter(Icons.Default.CheckCircle), onClick = { clicks++ }),
                     ),
                 )
             }
