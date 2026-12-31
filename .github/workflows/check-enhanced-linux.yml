@@ -42,7 +42,7 @@ jobs:
       - name: Prepare an isolated display and a silent three-colour video
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick xauth xvfb xdotool x11-apps dbus-x11 openbox libgl1-mesa-dri libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6 gstreamer1.0-plugins-good gstreamer1.0-libav glib-networking
+          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick xauth xvfb xdotool x11-utils x11-apps dbus-x11 openbox libgl1-mesa-dri libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6 gstreamer1.0-plugins-good gstreamer1.0-libav glib-networking
           ffmpeg -loglevel error -f lavfi -i color=red:s=960x540:d=1 -f lavfi -i color=lime:s=960x540:d=1 -f lavfi -i color=blue:s=960x540:d=1 -filter_complex '[0:v][1:v][2:v]concat=n=3:v=1:a=0,loop=loop=24:size=75:start=0,setpts=N/(25*TB)' -movflags +faststart -pix_fmt yuv420p -c:v libx264 -preset ultrafast -t 60 sample.mp4
 
       - name: Launch the desktop UI and check for decoded frames
@@ -61,8 +61,18 @@ jobs:
           openbox > /tmp/wm.log 2>&1 &
           wm=$!
           pid=
+          close_window() {
+            xdotool key --clearmodifiers alt+F4 || true
+            for retry in {1..40}; do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.25
+            done
+            if kill -0 "$pid" 2>/dev/null; then kill "$pid" || true; fi
+            wait "$pid" || true
+            pid=
+          }
           cleanup() {
-            if [[ -n "$pid" ]]; then kill "$pid" || true; fi
+            if [[ -n "$pid" ]]; then close_window; fi
             if [[ -n "${server:-}" ]]; then kill "$server" || true; fi
             kill "$wm" || true
           }
@@ -73,8 +83,7 @@ jobs:
           sleep 12
           kill -0 "$pid"
           xwd -silent -root | convert xwd:- -resize 960x evidence/entry.png
-          kill "$pid" || true
-          wait "$pid" || true
+          close_window
           mkdir fixture
           mv sample.mp4 fixture/
           python3 -m http.server 8766 --bind 127.0.0.1 --directory fixture >evidence/http.log 2>&1 &
@@ -91,13 +100,21 @@ jobs:
             kill -0 "$pid"
             sleep 0.55
             if [[ $i == 16 ]]; then xwininfo -root -tree >evidence/tree.log; fi
-            xwd -silent -root | convert xwd:- -resize 640x /tmp/frame.png
+            wid=$(sed -n 's/.*embedding into X11 wid=//p' evidence/player.log | head -1)
+            if [[ $wid =~ ^[0-9]+$ ]]; then
+              xwd -silent -id "$wid" | convert xwd:- -resize 640x /tmp/frame.png
+            else
+              xwd -silent -root | convert xwd:- -resize 640x /tmp/frame.png
+            fi
+            if [[ $i == 12 ]]; then xwd -silent -root | convert xwd:- -resize 640x evidence/display.png; fi
             colour=$(convert /tmp/frame.png -gravity center -crop 160x90+0+0 +repage -scale 1x1\! -depth 8 rgb:- | python3 -c '
           import sys
           pixel=sys.stdin.buffer.read(3)
+          print(list(pixel),file=sys.stderr)
           print("rgb"[pixel.index(max(pixel))] if max(pixel)>145 and sum(pixel)-max(pixel)<85 else "none")')
             if [[ "$colour" != none ]]; then cp /tmp/frame.png "evidence/$colour.png"; fi
             if [[ -s evidence/r.png && -s evidence/g.png && -s evidence/b.png ]]; then
+              close_window
               echo 'Displayed all three colours with the packaged desktop player'
               exit 0
             fi
@@ -106,7 +123,7 @@ jobs:
           exit 1
           SH
           timeout -k 3 180 xvfb-run -a -s "-screen 0 1280x800x24 +extension GLX" dbus-run-session -- bash smoke.sh
-          if grep -E 'Exception in thread|NoClassDefFoundError|UnsatisfiedLinkError' evidence/*.log; then exit 1; fi
+          if grep -E 'Exception in thread|NoClassDefFoundError|UnsatisfiedLinkError|A fatal error has been detected' evidence/*.log; then exit 1; fi
 
       - uses: actions/upload-artifact@v7
         if: always()
