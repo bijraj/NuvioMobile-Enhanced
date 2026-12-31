@@ -1,4 +1,4 @@
-name: Check Enhanced Watch Party Android APK
+name: Nuvio Enhanced · Android hosting check
 
 on:
   workflow_dispatch:
