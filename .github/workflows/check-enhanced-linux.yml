@@ -48,6 +48,7 @@ jobs:
       - name: Launch the desktop UI and check for decoded frames
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+          SKIKO_RENDER_API: SOFTWARE
           NUVIO_MPV_HWDEC: "no"
           NUVIO_MPV_AUDIO_DEVICE: "null"
           NUVIO_BRIDGE_DEBUG: "1"
@@ -105,12 +106,11 @@ jobs:
             kill -0 "$pid"
             sleep 0.55
             if [[ $i == 16 ]]; then xwininfo -root -tree >evidence/tree.log; fi
-            wid=$(sed -n 's/.*embedding into X11 wid=//p' evidence/player.log | head -1)
-            if [[ $wid =~ ^[0-9]+$ ]]; then
-              xwd -silent -id "$wid" | convert xwd:- -resize 640x /tmp/frame.png
-            else
-              xwd -silent -root | convert xwd:- -resize 640x /tmp/frame.png
-            fi
+            # GTK redirects its transparent controls into a separate XComposite
+            # window. Read the actual mpv child drawable, excluding its AWT parent.
+            wid=$(xwininfo -root -tree | awk '/"gl" "mpv"/ && !seen++ {print $1}')
+            if [[ ! $wid =~ ^0x[0-9a-fA-F]+$ ]]; then continue; fi
+            xwd -silent -id "$wid" | convert xwd:- -alpha off -resize 640x /tmp/frame.png
             if [[ $i == 12 ]]; then xwd -silent -root | convert xwd:- -resize 640x evidence/display.png; fi
             colour=$(convert /tmp/frame.png -gravity center -crop 160x90+0+0 +repage -scale 1x1\! -depth 8 rgb:- | python3 -c '
           import sys
@@ -120,6 +120,7 @@ jobs:
             if [[ "$colour" != none ]]; then cp /tmp/frame.png "evidence/$colour.png"; fi
             if [[ -s evidence/r.png && -s evidence/g.png && -s evidence/b.png ]]; then
               close_window
+              grep -F "pre-navigation dispose completed" evidence/player.log
               echo 'Displayed all three colours with the packaged desktop player'
               exit 0
             fi
