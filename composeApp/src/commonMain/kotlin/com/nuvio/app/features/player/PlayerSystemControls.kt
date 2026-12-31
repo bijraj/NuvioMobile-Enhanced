@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 /** Handles playback requests from system controls (PiP, Now Playing). False keeps the local path. */
 interface PlayerSystemControlHandler {
+    fun isHostingWatchParty(): Boolean = false
     fun handleSetPlaying(playing: Boolean): Boolean
     fun handleSeekTo(positionMs: Long): Boolean
     fun handleSeekBy(offsetMs: Long): Boolean

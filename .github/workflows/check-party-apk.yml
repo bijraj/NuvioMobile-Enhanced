@@ -1,0 +1,128 @@
+name: Check Enhanced Watch Party Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Enhanced Watch Party Android APK run ID
+        type: string
+        required: true
+
+permissions:
+  actions: read
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/watch-party'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+    steps:
+      - name: Verify source run and APK digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          base="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$base/runs/$RUN_ID" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .repository.full_name == $repo and .head_repository.full_name == $repo and
+            .path == ".github/workflows/watch-party-android.yml" and .head_branch == "watch-party" and
+            .event == "workflow_dispatch" and .conclusion == "success"'
+          gh api "$base/runs/$RUN_ID/artifacts" > artifacts.json
+          fetch_apk() {
+            local artifact id digest
+            artifact=$(jq -er --arg name "$1" '
+              [.artifacts[] | select(.name==$name and .expired==false)]
+              | select(length==1) | .[0] | "\(.id) \(.digest)"' artifacts.json)
+            read -r id digest <<< "$artifact"
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            gh api "$base/artifacts/$id/zip" > "$2"
+            echo "${digest#sha256:}  $2" | sha256sum -c -
+          }
+          fetch_apk nuvio-watch-party-android.apk party.apk
+          fetch_apk party-instrumentation.apk party-test.apk
+
+      - name: Create API 33 x86_64 emulator
+        run: |
+          set -euo pipefail
+          sudo chgrp "$(id -g)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image='system-images;android-33;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n party -k "$image" -d pixel --force -p "$ANDROID_AVD_HOME/party.avd" <<< no
+          test -s "$ANDROID_AVD_HOME/party.avd/config.ini"
+          # Older avdmanager versions store the descriptor in a different user directory.
+          if [[ ! -s "$ANDROID_AVD_HOME/party.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/party.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/party.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx party
+
+      - name: Open a sample party invitation on a fresh device
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          app=com.bijraj.nuvio.enhanced.watchparty.debug
+          "$ANDROID_HOME/emulator/emulator" -avd party -port 5554 -accel on -gpu lavapipe -cores 2 \
+            -no-window -no-audio -no-snapshot -no-boot-anim -memory 4096 > emulator.log 2>&1 &
+          pid=$!
+          finish() {
+            if [[ $? != 0 ]]; then
+              tail -25 emulator.log
+              grep -E 'Displayed|FATAL EXCEPTION|ANR in|Process:|Caused by:|Fatal signal|[Ss]tart proc|Exception:' activity.log | tail -30 || true
+            fi
+            kill "$pid" 2>/dev/null || true
+          }
+          trap finish EXIT
+          for n in {1..90}; do
+            kill -0 "$pid" 2>/dev/null || { tail -30 emulator.log; exit 1; }
+            if timeout 5 adb get-state 2>/dev/null | grep -qx device; then break; fi
+            sleep 2
+          done
+          timeout -k 3 15 adb get-state
+          until [[ $(timeout -k 3 12 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do
+            (( SECONDS < 360 )) || exit 1
+            sleep 2
+          done
+          device_command() {
+            timeout -k 4 20 adb "$@"
+          }
+          device_command shell input keyevent KEYCODE_WAKEUP
+          device_command shell wm dismiss-keyguard
+          device_command shell wm size 720x1280
+          device_command shell wm density 300
+          timeout -k 5 120 adb install -t -g party.apk
+          device_command logcat -b crash -c
+          adb logcat -v brief AndroidRuntime:E ActivityTaskManager:I ActivityManager:I libc:F '*:S' >activity.log 2>&1 &
+          echo 'Opening a party invitation from a clean install'
+          device_command shell am start -a android.intent.action.VIEW -d nuvio://party/ABC234 -p "$app"
+          # LinkActivity forwards the intent. Wait for Android to report the real launcher frame.
+          for n in {1..45}; do
+            kill -0 "$pid"
+            if grep -q 'FATAL EXCEPTION' activity.log; then exit 1; fi
+            if grep -Fq "Displayed $app/com.nuvio.app.launcher.AppIconDefault" activity.log; then break; fi
+            sleep 1
+          done
+          grep -F "Displayed $app/com.nuvio.app.launcher.AppIconDefault" activity.log
+          device_command shell uiautomator dump /sdcard/ui.xml
+          device_command exec-out cat /sdcard/ui.xml > ui.xml
+          grep -q "package=\"$app\"" ui.xml
+          if grep -Eqi 'welcome back|sign in|watch party|custom server|server options' ui.xml; then echo 'Nuvio entry screen detected'; fi
+          sleep 10
+          device_command shell pidof "$app"
+          if grep -E 'FATAL EXCEPTION|Fatal signal' activity.log || grep -F "ANR in $app" activity.log; then exit 1; fi
+          echo 'Nuvio displayed the invitation destination and stayed running'
+
+          echo 'Checking the host foreground service through a minimize and resume'
+          timeout -k 5 120 adb install -t -g party-test.apk
+          runner=$(device_command shell pm list instrumentation | tr -d '\r' | awk -v app="$app" 'index($0, "(target="app")") {sub(/^instrumentation:/,"",$1); print $1}')
+          [[ -n "$runner" ]]
+          timeout -k 5 180 adb shell am instrument -w -r \
+            -e class com.nuvio.android.WatchPartyBackgroundTest "$runner" | tee result.log
+          grep -F 'OK (1 test)' result.log
+          if grep -E 'FATAL EXCEPTION|Fatal signal' activity.log || grep -F "ANR in $app" activity.log; then exit 1; fi

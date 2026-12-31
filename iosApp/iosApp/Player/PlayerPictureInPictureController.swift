@@ -268,6 +268,7 @@ final class PlayerPictureInPictureController: NSObject,
                 guard let self, self.handoffGeneration == generation,
                       self.isBackground, self.isStarting, !self.isActive else { return }
                 self.isStarting = false
+                self.awaitingAutomaticStart = false
                 self.owner?.beginBackgroundGracePeriod()
             }
         }
@@ -348,6 +349,8 @@ final class PlayerPictureInPictureController: NSObject,
 
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         awaitingAutomaticStart = false
+        // AVKit can still start after the timeout switched a host to audio only.
+        owner?.restoreBackgroundVideo()
         cancelInlinePresentationWait()
         isStarting = true
         systemStartInProgress = true
@@ -385,7 +388,7 @@ final class PlayerPictureInPictureController: NSObject,
         shouldReturnToInline = false
         parksOnStart = false
         metalLayer?.nuvioPiPConsumesVideo = isBackground
-        if isBackground { owner?.pausePlayback() }
+        if isBackground { owner?.beginBackgroundGracePeriod() }
     }
 
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {

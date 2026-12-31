@@ -31,7 +31,7 @@ internal object PartyApi {
     suspend fun create(identity: PartyIdentity, media: PartyMedia, playback: PartyPlayback?): PartySnapshot =
         callWithProfile("watch_party_create", identity.profileIndex, buildJsonObject {
             putIdentity(identity)
-            put("p_media", json.encodeToJsonElement(media))
+            put("p_media", json.encodeToJsonElement(media.forPartyRoom()))
             put("p_playback", playback?.let { json.encodeToJsonElement(it) } ?: JsonNull)
         })
 
@@ -63,7 +63,7 @@ internal object PartyApi {
         call("watch_party_update", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
-            media?.let { put("p_media", json.encodeToJsonElement(it)) }
+            media?.let { put("p_media", json.encodeToJsonElement(it.forPartyRoom())) }
             playback?.let { put("p_playback", json.encodeToJsonElement(it)) }
         })
 

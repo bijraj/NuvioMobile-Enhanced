@@ -1,3 +1,17 @@
+# Nuvio Enhanced with Watch Party
+
+[Download builds for all platforms](https://github.com/bijraj/NuvioMobile-Enhanced/releases) · [Watch Party source](https://github.com/bijraj/NuvioMobile-Enhanced/tree/watch-party)
+
+This community fork builds on [NuvioMobile-Enhanced](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/tree/1c0984f781a81872350c845c25a8b50da6c069fe) and [NuvioDesktop](https://github.com/bijraj/NuvioDesktop/tree/f2899f2f97ee54168c4983820fdb6a826e1cbd8e). The installation links in the original Enhanced documentation below refer to that project's builds.
+
+1. Use separate accounts on the same Watch Party server. On the sign-in screen, choose **⋮ → Connect to custom server** for a self-hosted setup.
+2. Start a movie or episode in the built-in player. Open the group icon and select **Start watch party**.
+3. On the other device open **Settings → You → Watch party**, enter the six-character code and select a matching source. Keep stream sharing off for private sources.
+
+Android hosts can switch apps while the hosting notification is active. Swiping away the task leaves the party. iOS uses Picture in Picture or the playing movie’s audio when available. The system can suspend idle playback. The iOS package needs your own signing and provisioning.
+
+---
+
 <div align="center">
 
   <img src="https://nuvio.tv/assets/nuvio-app-logo-wordmark.webp" alt="Nuvio" width="320" />

@@ -372,7 +372,10 @@ final class MPVPlayerViewController: UIViewController {
     private var appliedSubPos: Int?
     private var pictureInPictureController: PlayerPictureInPictureController?
     var systemControlHandler: PlayerSystemControlHandler?
-    var keepsPlaybackInBackground: Bool { pictureInPictureController?.keepsPlaybackAlive == true }
+    private var backgroundPlayback = PartyBackgroundPlayback.inlineOrPiP
+    var keepsPlaybackInBackground: Bool {
+        pictureInPictureController?.keepsPlaybackAlive == true || backgroundPlayback == .hostAudio
+    }
 
     private var isDolbyVisionColorspace = false
 
@@ -1090,20 +1093,49 @@ final class MPVPlayerViewController: UIViewController {
     private var backgroundGraceWorkItem: DispatchWorkItem?
 
     func beginBackgroundGracePeriod() {
+        guard mpv != nil, backgroundPlayback == .inlineOrPiP else { return }
         cancelBackgroundGracePeriod()
         setStringProperty("vid", "no")
-        guard isPlayerPlaying else { return }
+        guard isPlayerPlaying, !isPlayerEnded else {
+            backgroundPlayback = .pausedByUser
+            return
+        }
+        backgroundPlayback = .gracePeriod
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.backgroundGraceWorkItem = nil
             guard self.mpv != nil,
                   UIApplication.shared.applicationState == .background,
-                  self.pictureInPictureController?.keepsPlaybackAlive != true else { return }
+                  self.pictureInPictureController?.keepsPlaybackAlive != true,
+                  self.backgroundPlayback.finishGracePeriod(playing: self.isPlayerPlaying) else { return }
             InAppLogBridge.shared.info(tag: "MPV/iOS", message: "Background grace period ended; pausing playback")
             self.pausePlayback()
         }
         backgroundGraceWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.backgroundGraceInterval, execute: item)
+
+        // Keep Enhanced's grace period unless the active host is already playing
+        // real audio. Read MPV properties on its queue, never on the UI thread.
+        guard systemControlHandler?.isHostingWatchParty() == true else { return }
+        let generation = mpvGeneration
+        mpvQueue.async { [weak self] in
+            guard let self, self.mpvGeneration == generation, self.mpv != nil else { return }
+            let output = self.getString("current-ao") ?? ""
+            let audible = !output.isEmpty && output != "null" && self.getInt("aid") > 0 &&
+                !self.getFlag("mute") && self.getDouble("volume") > 0
+            let pausedOrEnded = self.getFlag("pause") || self.getFlag("eof-reached")
+            DispatchQueue.main.async {
+                guard self.mpvGeneration == generation, self.backgroundGraceWorkItem === item,
+                      self.backgroundPlayback == .gracePeriod else { return }
+                self.backgroundPlayback = .withoutPiP(
+                    hosting: self.systemControlHandler?.isHostingWatchParty() == true,
+                    playing: self.isPlayerPlaying,
+                    pausedOrEnded: pausedOrEnded,
+                    hasAudibleOutput: audible
+                )
+                if self.backgroundPlayback != .gracePeriod { self.cancelBackgroundGracePeriod() }
+            }
+        }
     }
 
     private func cancelBackgroundGracePeriod() {
@@ -1112,12 +1144,17 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func pauseBackgroundPlayback() {
+        cancelBackgroundGracePeriod()
+        backgroundPlayback = .pausedByUser
         pausePlayback()
         setStringProperty("vid", "no")
     }
 
     func restoreBackgroundVideo() {
+        guard backgroundPlayback != .inlineOrPiP else { return }
+        cancelBackgroundGracePeriod()
         setStringProperty("vid", "auto")
+        if backgroundPlayback.restoreVideo() { playPlayback() }
     }
 
     @objc private func enterForeground() {
@@ -1127,7 +1164,6 @@ final class MPVPlayerViewController: UIViewController {
         let wasInPictureInPicture = pictureInPictureController?.enteredForeground() == true
         if wasInPictureInPicture { return }
         restoreBackgroundVideo()
-        playPlayback()
     }
 
     @objc private func didBecomeActive() {
@@ -2185,6 +2221,7 @@ final class MPVPlayerViewController: UIViewController {
 
     func destroyPlayer() {
         guard !isPlayerDestroyed else { return }
+        cancelBackgroundGracePeriod()
         Self.livePlayers.removeAll { $0.value == nil || $0.value === self }
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
@@ -2474,6 +2511,10 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     private func applyPlaybackStateSnapshot(_ snapshot: PlaybackStateSnapshot) {
+        if backgroundPlayback == .hostAudio, systemControlHandler?.isHostingWatchParty() != true {
+            pauseBackgroundPlayback()
+            return
+        }
         isPlayerLoading = snapshot.isLoading
         isPlayerPlaying = snapshot.isPlaying
         isPlayerEnded = snapshot.isEnded

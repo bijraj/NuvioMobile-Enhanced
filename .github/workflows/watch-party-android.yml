@@ -1,0 +1,87 @@
+name: Enhanced Watch Party Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-party-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Full Android debug APK
+    if: github.ref == 'refs/heads/watch-party'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare Enhanced native libraries
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"
+
+      - name: Build with custom server support
+        run: |
+          # The runtime config task declares this file as an input. Use the
+          # project's public defaults and the runner's generated debug key.
+          : > local.properties
+          ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
+            -Pnuvio.android.distribution=full \
+            -Pnuvio.ios.distribution=appstore \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            --max-workers=2 --stacktrace
+
+      - name: Verify APK signature and record checksum
+        run: |
+          cp androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk nuvio-watch-party-android.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          "$signer" verify --verbose nuvio-watch-party-android.apk
+          aapt="$(dirname "$signer")/aapt2"
+          "$aapt" dump badging nuvio-watch-party-android.apk > badging.txt
+          grep -F "package: name='com.bijraj.nuvio.enhanced.watchparty.debug'" badging.txt
+          grep -F 'application-debuggable' badging.txt
+          "$aapt" dump xmltree nuvio-watch-party-android.apk --file AndroidManifest.xml > manifest.txt
+          grep -F 'com.nuvio.app.features.party.WatchPartyHostService' manifest.txt
+          grep -F 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE' manifest.txt
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -tq nuvio-watch-party-android.apk "lib/$abi/libaiostreams_native.so"
+          done
+          tests=(androidApp/build/outputs/apk/androidTest/full/debug/*.apk)
+          [[ ${#tests[@]} -eq 1 && -s "${tests[0]}" ]]
+          cp "${tests[0]}" party-instrumentation.apk
+          "$signer" verify --verbose party-instrumentation.apk
+          sha256sum nuvio-watch-party-android.apk party-instrumentation.apk | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable test APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: nuvio-watch-party-android.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload matching instrumentation APK for the emulator
+        uses: actions/upload-artifact@v7
+        with:
+          path: party-instrumentation.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

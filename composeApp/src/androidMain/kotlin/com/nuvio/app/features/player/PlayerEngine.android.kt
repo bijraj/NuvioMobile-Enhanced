@@ -94,6 +94,7 @@ import com.nuvio.app.features.audiosync.AudioSyncSettings
 import com.nuvio.app.features.audiosync.AudioSyncTaps
 import com.nuvio.app.features.audiosync.MpvAudioSyncHost
 import com.nuvio.app.features.autosync.AutoSyncExtractorsFactory
+import com.nuvio.app.features.autosync.AutoSyncMpvEngineController
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
 import com.nuvio.app.features.autosync.LIBMPV_AUTOSYNC_FILE_PREFIX
 import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
@@ -2041,7 +2042,7 @@ private fun ExoPlayerSurface(
                     }
                 }
                 addonSubtitleToReattach = null
-            }),
+            }, nowPlayingController),
         )
     }
 
@@ -2506,13 +2507,15 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
+        val controls = nowPlayingController ?: return@LaunchedEffect
         onControllerReady(
-            autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController) {
+            object : AutoSyncMpvEngineController(
+                view.controller(context, controls) {
                     startupErrorReported.set(false)
                 },
+                autoSyncCoordinator,
                 view::replaceExternalSubtitle,
-            ),
+            ), PlayerSystemControlSource by controls {},
         )
     }
 

@@ -58,6 +58,15 @@ internal class PartyChannel(
         created.subscribe(blockUntilSubscribed = false)
     }
 
+    // Keep the existing collectors and presence key. Supabase handles any subscription
+    // already in progress, but a rejected subscription can stay unsubscribed on resume.
+    suspend fun resumeIfNeeded() {
+        val current = channel ?: return
+        if (current.status.value == RealtimeChannel.Status.UNSUBSCRIBED) {
+            current.subscribe(blockUntilSubscribed = false)
+        }
+    }
+
     suspend fun send(event: String, payload: JsonObject) {
         val current = channel ?: return
         if (current.status.value != RealtimeChannel.Status.SUBSCRIBED) return

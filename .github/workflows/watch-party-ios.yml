@@ -1,0 +1,99 @@
+name: Enhanced Watch Party iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: macOS runner with Xcode 26.6
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
+      configuration:
+        description: iOS build configuration
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-party-ios-${{ github.ref }}-${{ inputs.configuration }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: Build unsigned full iOS IPA
+    runs-on: ${{ inputs.image == 'macos-26' && 'macos-26' || 'macos-26-intel' }}
+    timeout-minutes: 210
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      IOS_CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
+      NUVIO_IOS_DISTRIBUTION: full
+      GRADLE_OPTS: -Dfile.encoding=UTF-8
+      KOTLIN_DAEMON_JVMARGS: -Xmx1024M
+      NUVIO_GRADLE_JVMARGS: -Xmx2048M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M -XX:+UseG1GC
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx9216M -XX:+UseG1GC
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Kotlin Native
+        uses: actions/cache@v5
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      - name: Check toolchain and Watch Party background playback
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun swiftc iosApp/iosApp/Player/PartyBackgroundPlayback.swift iosApp/iosAppTests/PartyBackgroundPlaybackChecks.swift -o "$RUNNER_TEMP/test-party-background"
+          "$RUNNER_TEMP/test-party-background"
+
+      - name: Configure full distribution and prepare public dependencies
+        run: |
+          # The runtime config generator declares this file as an input.
+          touch local.properties
+          # Match Enhanced's hosted-runner memory limits for the Kotlin/Native linker.
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          {
+            echo "org.gradle.jvmargs=$NUVIO_GRADLE_JVMARGS"
+            echo "kotlin.daemon.jvmargs=$KOTLIN_DAEMON_JVMARGS"
+            echo "kotlin.native.jvmArgs=$NUVIO_KOTLIN_NATIVE_JVMARGS"
+            echo "org.gradle.parallel=false"
+            echo "org.gradle.workers.max=1"
+            echo "kotlin.native.disableCompilerDaemon=true"
+            if [[ "$IOS_CONFIGURATION" == "Release" ]]; then
+              echo "nuvio.ios.releaseDisablePhases=DevirtualizationAnalysis,Devirtualization,RemoveRedundantCallsToStaticInitializersPhase"
+            fi
+          } >> "$gradle_home/gradle.properties"
+          ./scripts/prepare-ios-dependencies.sh
+
+      - name: Build and verify unsigned arm64 IPA
+        run: ./scripts/build-ios-ipa.sh
+
+      - name: Record artifact checksum
+        run: |
+          ipa=(build/ios-ipa/*-enhanced-*.ipa)
+          [[ ${#ipa[@]} -eq 1 && -s "${ipa[0]}" ]]
+          shasum -a 256 "${ipa[0]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA for sideloading
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-enhanced-watch-party-ios-${{ inputs.image || 'macos-26-intel' }}-${{ env.IOS_CONFIGURATION }}-${{ github.sha }}
+          path: build/ios-ipa/*-enhanced-*.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

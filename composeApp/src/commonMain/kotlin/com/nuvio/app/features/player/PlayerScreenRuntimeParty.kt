@@ -257,6 +257,9 @@ internal fun PlayerScreenRuntime.BindPartyEffects() {
         val source = playerController as? PlayerSystemControlSource
         // System controls follow the same party rules as the in-player controls.
         source?.setSystemControlHandler(object : PlayerSystemControlHandler {
+            override fun isHostingWatchParty(): Boolean =
+                isPartySynced && PartyRepository.state.value.party?.isHost == true
+
             override fun handleSetPlaying(playing: Boolean): Boolean {
                 if (!isPartySynced) return false
                 setPlaybackPlaying(playing)

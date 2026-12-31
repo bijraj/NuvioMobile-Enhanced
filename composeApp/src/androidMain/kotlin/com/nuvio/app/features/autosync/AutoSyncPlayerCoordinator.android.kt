@@ -10,6 +10,7 @@ import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.audiosync.AudioSyncSettings
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSubtitleUtils
+import com.nuvio.app.features.player.PlayerSystemControlSource
 import com.nuvio.app.features.player.SidecarSubtitleController
 import com.nuvio.app.features.player.addonSubtitleTrackId
 import com.nuvio.app.features.player.getAssHandlerCompat
@@ -59,8 +60,8 @@ internal class AutoSyncPlayerCoordinator(
     private var audioFallback: AudioSyncFallback? = null
     private var overrides: Map<String, AutoSyncOverride> = emptyMap()
 
-    fun wrap(controller: PlayerEngineController): PlayerEngineController =
-        AutoSyncPlayerEngineController(controller, this)
+    fun wrap(controller: PlayerEngineController, controls: PlayerSystemControlSource): PlayerEngineController =
+        AutoSyncPlayerEngineController(controller, this, controls)
 
     fun setContent(contentType: String?, videoId: String?, filename: String? = null) {
         this.contentType = contentType

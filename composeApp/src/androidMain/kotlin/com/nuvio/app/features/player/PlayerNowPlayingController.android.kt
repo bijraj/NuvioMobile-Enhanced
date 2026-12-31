@@ -43,7 +43,7 @@ private data class AndroidNowPlayingMetadata(
 internal class AndroidPlayerNowPlayingController(
     context: Context,
     private val controls: PlaybackControls,
-) {
+) : PlayerSystemControlSource {
     internal data class PlaybackControls(
         val play: () -> Unit,
         val pause: () -> Unit,
@@ -64,17 +64,20 @@ internal class AndroidPlayerNowPlayingController(
         )
         setCallback(
             object : MediaSession.Callback() {
-                override fun onPlay() = controls.play()
+                override fun onPlay() = setPlaying(true)
 
-                override fun onPause() = controls.pause()
+                override fun onPause() = setPlaying(false)
 
-                override fun onStop() = controls.pause()
+                override fun onStop() = setPlaying(false)
 
-                override fun onSeekTo(pos: Long) = controls.seekTo(pos.coerceAtLeast(0L))
+                override fun onSeekTo(pos: Long) {
+                    val target = pos.coerceAtLeast(0L)
+                    if (systemHandler?.handleSeekTo(target) != true) controls.seekTo(target)
+                }
 
-                override fun onFastForward() = controls.seekBy(SEEK_INTERVAL_MS)
+                override fun onFastForward() = skipBy(SEEK_INTERVAL_MS)
 
-                override fun onRewind() = controls.seekBy(-SEEK_INTERVAL_MS)
+                override fun onRewind() = skipBy(-SEEK_INTERVAL_MS)
             },
             mainHandler,
         )
@@ -97,6 +100,24 @@ internal class AndroidPlayerNowPlayingController(
 
     val isActive: Boolean
         get() = !released && metadata != null
+
+    private var systemHandler: PlayerSystemControlHandler? = null
+
+    override val keepsPlaybackInBackground: Boolean
+        get() = AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled && isActive
+
+    override fun setSystemControlHandler(handler: PlayerSystemControlHandler?) {
+        if (AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled && !released) systemHandler = handler
+    }
+
+    private fun setPlaying(playing: Boolean) {
+        if (systemHandler?.handleSetPlaying(playing) == true) return
+        if (playing) controls.play() else controls.pause()
+    }
+
+    private fun skipBy(offsetMs: Long) {
+        if (systemHandler?.handleSeekBy(offsetMs) != true) controls.seekBy(offsetMs)
+    }
 
     init {
         if (AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled) {
@@ -164,6 +185,7 @@ internal class AndroidPlayerNowPlayingController(
         runOnMain {
             if (released) return@runOnMain
             released = true
+            systemHandler = null
             clearInternal()
             AndroidNowPlayingActionDispatcher.unregister(this)
             mediaSession.release()
@@ -174,10 +196,10 @@ internal class AndroidPlayerNowPlayingController(
     internal fun handleAction(action: String?) {
         if (released) return
         when (action) {
-            ACTION_PLAY -> controls.play()
-            ACTION_PAUSE -> controls.pause()
-            ACTION_REWIND -> controls.seekBy(-SEEK_INTERVAL_MS)
-            ACTION_FAST_FORWARD -> controls.seekBy(SEEK_INTERVAL_MS)
+            ACTION_PLAY -> setPlaying(true)
+            ACTION_PAUSE -> setPlaying(false)
+            ACTION_REWIND -> skipBy(-SEEK_INTERVAL_MS)
+            ACTION_FAST_FORWARD -> skipBy(SEEK_INTERVAL_MS)
         }
     }
 

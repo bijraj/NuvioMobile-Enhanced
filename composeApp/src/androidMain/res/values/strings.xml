@@ -1,3 +1,7 @@
 <resources>
-    <string name="app_name">Nuvio Enhanced</string>
+    <string name="app_name">Nuvio Enhanced Watch Party</string>
+    <string name="party_host_channel">Watch party</string>
+    <string name="party_host_title">Hosting a watch party</string>
+    <string name="party_host_text">Keeping playback in sync with your guests</string>
+    <string name="party_host_leave">Leave party</string>
 </resources>

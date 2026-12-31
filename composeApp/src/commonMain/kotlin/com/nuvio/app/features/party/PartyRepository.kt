@@ -3,7 +3,9 @@ package com.nuvio.app.features.party
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.network.ServerConfiguration
 import com.nuvio.app.core.network.ServerConfigurationRepository
+import com.nuvio.app.core.network.ServerDiscoveryService
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.SyncClientIdentity
@@ -24,7 +26,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -44,7 +49,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 
@@ -71,9 +75,9 @@ object PartyRepository {
     private val _sharedStream = MutableStateFlow<PartyStream?>(null)
     val sharedStream: StateFlow<PartyStream?> = _sharedStream.asStateFlow()
 
-    private val _enabled = MutableStateFlow(true)
-    val available: StateFlow<Boolean> = combine(ServerConfigurationRepository.active, _enabled) { server, enabled ->
-        server.capabilities.watchParty && enabled
+    private val _enabled = MutableStateFlow<Pair<ServerConfiguration, Boolean>?>(null)
+    val available: StateFlow<Boolean> = combine(ServerConfigurationRepository.active, _enabled) { server, result ->
+        result?.takeIf { it.first == server }?.second ?: server.capabilities.watchParty
     }.stateIn(scope, SharingStarted.Eagerly, ServerConfigurationRepository.active.value.capabilities.watchParty)
 
     private var channel: PartyChannel? = null
@@ -85,23 +89,29 @@ object PartyRepository {
     private var waitStartedAt: TimeMark? = null
     private var resumedAt: TimeMark? = null
     private val ignoredWaiting = mutableSetOf<String>()
-    private var rejoining = false
+    private var sessionUserId: String? = null
+    private var rejoining: Job? = null
 
     init {
         scope.launch {
             AuthRepository.state.collect { auth ->
-                val signedIn = auth is AuthState.Authenticated && !auth.isAnonymous
-                if (!signedIn && _state.value.party != null) {
-                    mutex.withLock { stopSession() }
+                val owner = sessionUserId ?: return@collect
+                if (!auth.keepsPartySession(owner)) {
+                    mutex.withLock {
+                        if (sessionUserId == owner && !AuthRepository.state.value.keepsPartySession(owner)) {
+                            stopSession()
+                        }
+                    }
                 }
             }
         }
         scope.launch {
-            refreshEnabled()
-            AppForegroundMonitor.events()
+            val active = ServerConfigurationRepository.active
+            val foreground = AppForegroundMonitor.events()
                 .flowOn(Dispatchers.Main)
                 .filter { it == AppVisibility.Foreground }
-                .collect { refreshEnabled() }
+                .map { active.value }
+            merge(active, foreground).collectLatest { refreshEnabled(it) }
         }
     }
 
@@ -233,10 +243,13 @@ object PartyRepository {
             mutex.withLock {
                 _state.update { it.copy(busy = true) }
                 try {
+                    val owner = (AuthRepository.state.value as? AuthState.Authenticated)
+                        ?.takeUnless { it.isAnonymous }?.userId ?: return@withLock PartyError.SignInRequired
                     val sentAt = clock.mark()
                     val snapshot = request(identity())
+                    if (!AuthRepository.state.value.keepsPartySession(owner)) return@withLock PartyError.SignInRequired
                     partyErrorOf(snapshot.error)?.let { error ->
-                        if (error == PartyError.Unavailable) _enabled.value = false
+                        if (error == PartyError.Unavailable) _enabled.value = ServerConfigurationRepository.active.value to false
                         return@withLock error
                     }
                     val party = snapshot.toActiveParty() ?: return@withLock PartyError.Network
@@ -244,7 +257,7 @@ object PartyRepository {
                     stopSession()
                     clock.reset()
                     snapshot.serverTimeMs?.let { clock.addSample(it, sentAt) }
-                    startSession(party, snapshot.party?.playback)
+                    startSession(party, snapshot.party?.playback, owner)
                     null
                 } catch (error: CancellationException) {
                     throw error
@@ -258,10 +271,11 @@ object PartyRepository {
         }
     }
 
-    private fun startSession(party: ActiveParty, playback: PartyPlayback?) {
+    private fun startSession(party: ActiveParty, playback: PartyPlayback?, owner: String) {
         val job = SupervisorJob(scope.coroutineContext[Job])
         val session = CoroutineScope(dispatcher + job)
         val partyChannel = PartyChannel(party.id, party.memberId)
+        sessionUserId = owner
         sessionJob = job
         sessionScope = session
         channel = partyChannel
@@ -290,6 +304,7 @@ object PartyRepository {
     private suspend fun stopSession() {
         sessionJob?.cancel()
         sessionJob = null
+        sessionUserId = null
         sessionScope = null
         persistJob?.cancel()
         persistJob = null
@@ -328,6 +343,9 @@ object PartyRepository {
         if (party.isHost && party.sharing) _sharedStream.value?.let { sendStream(it) }
         requestState(party)
         PartyChat.refresh()
+        // A second guest can join between the initial snapshot and our subscription.
+        // Reconcile once the channel is live, including after reconnects.
+        refreshMembers(announceMemberId = null)
     }
 
     private suspend fun onMessage(event: String, payload: JsonObject) {
@@ -355,7 +373,7 @@ object PartyRepository {
                 hostMemberId = payload.string("host_member_id"),
             )
             "ended" -> {
-                if (payload.string("reason") == "disabled") _enabled.value = false
+                if (payload.string("reason") == "disabled") _enabled.value = ServerConfigurationRepository.active.value to false
                 finish(PartyEvent.Ended)
             }
             "media" -> {
@@ -423,10 +441,27 @@ object PartyRepository {
         if (name != null) _events.tryEmit(PartyEvent.MemberLeft(name))
     }
 
-    private suspend fun refreshMembers(announceMemberId: String?) {
+    private suspend fun refreshMembers(announceMemberId: String?, resumed: Boolean = false) {
+        val job = sessionJob ?: return
         val party = _state.value.party ?: return
+        val sentAt = clock.mark()
         val snapshot = runRemote { PartyApi.heartbeat(party.id, deviceId()) } ?: return
+        if (job !== sessionJob || !job.isActive) return
         applySnapshot(snapshot)
+        if (snapshot.error != null || snapshot.party?.id != party.id) return
+        if (resumed) {
+            // Some monotonic clocks stop during sleep. Anchor again before computing drift.
+            snapshot.serverTimeMs?.let {
+                clock.reset()
+                clock.addSample(it, sentAt)
+                sessionScope?.launch { refineClock() }
+            }
+            if (channel?.isConnected == true) {
+                requestState(party)
+                PartyChat.refresh()
+            }
+        }
+        runRemote { channel?.resumeIfNeeded() }
         val name = _state.value.party?.member(announceMemberId)?.displayName
         if (announceMemberId != null && announceMemberId != party.memberId && name != null) {
             _events.tryEmit(PartyEvent.MemberJoined(name))
@@ -440,13 +475,18 @@ object PartyRepository {
                 rejoinOrFinish()
                 return
             }
-            "party_ended" -> {
+            "removed" -> {
+                finish(PartyEvent.Removed)
+                return
+            }
+            "party_not_found", "party_ended" -> {
                 finish(PartyEvent.Ended)
                 return
             }
             else -> return
         }
         val info = snapshot.party ?: return
+        if (info.id != _state.value.party?.id) return
         updateParty { current ->
             current.copy(
                 members = snapshot.members,
@@ -537,24 +577,32 @@ object PartyRepository {
         persistJob = sessionScope?.launch {
             delay(PERSIST_DELAY)
             val party = _state.value.party ?: return@launch
-            val playback = _playback.value ?: return@launch
+            // A guest can play or seek during the debounce. Only persist our own control.
+            val playback = _playback.value?.forPersistence(party.memberId, party.media.key) ?: return@launch
             runRemote { PartyApi.update(party.id, deviceId(), null, playback) }?.let { applySnapshot(it) }
         }
     }
 
     private suspend fun heartbeatLoop() {
-        while (currentScopeActive()) {
-            delay(HEARTBEAT_INTERVAL)
-            val party = _state.value.party ?: return
-            val snapshot = runRemote { PartyApi.heartbeat(party.id, deviceId()) } ?: continue
-            applySnapshot(snapshot)
-        }
+        watchPartyHeartbeats(
+            visibility = AppForegroundMonitor.events().flowOn(Dispatchers.Main),
+            hosting = { _state.value.party?.isHost == true },
+        ) { resumed -> refreshMembers(announceMemberId = null, resumed = resumed) }
     }
 
-    private suspend fun refreshEnabled() {
-        if (!ServerConfigurationRepository.active.value.capabilities.watchParty) return
+    private suspend fun refreshEnabled(server: ServerConfiguration) {
+        // Older self-host installations cached the capability before the upgrade.
+        // Recheck without changing the signed-in account, endpoint or stored key.
+        if (!server.capabilities.watchParty) {
+            if (!server.isCustom) return
+            val discovery = ServerDiscoveryService.discover(server.discoveryUrl ?: server.backendUrl).getOrNull()
+                ?: return
+            if (!server.acceptsPartyDiscovery(discovery)) return
+        }
+        if (ServerConfigurationRepository.active.value != server) return
         val enabled = runRemote { PartyApi.enabled() } ?: return
-        _enabled.value = enabled
+        if (ServerConfigurationRepository.active.value != server) return
+        _enabled.value = server to enabled
         if (!enabled) finish(PartyEvent.Ended)
     }
 
@@ -597,29 +645,41 @@ object PartyRepository {
 
     private fun rejoinOrFinish() {
         val party = _state.value.party ?: return
-        if (rejoining) return
-        rejoining = true
+        val job = sessionJob ?: return
+        val owner = sessionUserId ?: return
+        if (rejoining === job) return
+        rejoining = job
         scope.launch {
             try {
                 mutex.withLock {
-                    if (_state.value.party?.id != party.id) return@withLock
-                    val snapshot = runRemote { PartyApi.join(party.code, identity()) }
-                    val rejoined = snapshot?.takeIf { it.error == null }?.toActiveParty()
-                    if (rejoined == null) {
+                    if (job !== sessionJob || !job.isActive || !canUse) return@withLock
+                    val snapshot = runRemote { PartyApi.join(party.code, identity()) } ?: return@withLock
+                    if (job !== sessionJob || !AuthRepository.state.value.keepsPartySession(owner)) return@withLock
+                    if (snapshot.error != null) {
+                        // Retry temporary failures on the next check-in. Never infer an
+                        // expired room from a lost connection or a throttled response.
+                        val event = rejoinFailureEvent(snapshot.error) ?: return@withLock
                         stopSession()
-                        _events.tryEmit(if (snapshot?.error == "removed") PartyEvent.Removed else PartyEvent.Ended)
+                        _events.tryEmit(event)
+                        return@withLock
+                    }
+                    val rejoined = snapshot.toActiveParty() ?: return@withLock
+                    if (rejoined.id != party.id) {
+                        stopSession()
+                        _events.tryEmit(PartyEvent.Ended)
                         return@withLock
                     }
                     if (rejoined.memberId == party.memberId) {
-                        updateParty { it.copy(members = rejoined.members, hostMemberId = rejoined.hostMemberId) }
+                        applySnapshot(snapshot)
+                        runRemote { channel?.resumeIfNeeded() }
                         return@withLock
                     }
-                    val playback = _playback.value
+                    val playback = snapshot.party?.playback ?: _playback.value
                     stopSession()
-                    startSession(rejoined, playback)
+                    startSession(rejoined, playback, owner)
                 }
             } finally {
-                rejoining = false
+                if (rejoining === job) rejoining = null
             }
         }
     }
@@ -694,7 +754,6 @@ object PartyRepository {
 
     private const val DEFAULT_NAME = "Nuvio"
     private val COLOR_PATTERN = Regex("^#[0-9A-Fa-f]{6}$")
-    private val HEARTBEAT_INTERVAL = 2.minutes
     private val PERSIST_DELAY = 1.5.seconds
     private val COORDINATOR_TICK = 0.5.seconds
     private val RESUME_GRACE = 3.seconds
