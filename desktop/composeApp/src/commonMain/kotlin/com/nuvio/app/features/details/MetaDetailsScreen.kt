@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -100,6 +102,8 @@ import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
+import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
+import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
@@ -1259,6 +1263,7 @@ fun MetaDetailsScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .nestedScroll(heroStretchState.nestedScrollConnection)
+                                        .nuvioDesktopDragScroll(listState, Orientation.Vertical)
                                         .zIndex(1f),
                                 ) {
                                     item(key = "detail-hero") {
@@ -1473,6 +1478,16 @@ fun MetaDetailsScreen(
                                         Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(32.dp)))
                                     }
                                 }
+
+                                NuvioDesktopVerticalScrollbar(
+                                    state = listState,
+                                    backgroundColor = dominantBackdropColor,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .fillMaxHeight()
+                                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                                        .zIndex(2f),
+                                )
 
                                 if (!useTabletLayout && backgroundMode.usesBackdropBackground && heroHeightPx.intValue > 0) {
                                     val blendColor = dominantBackdropColor.takeIf { dominantColorEnabled }

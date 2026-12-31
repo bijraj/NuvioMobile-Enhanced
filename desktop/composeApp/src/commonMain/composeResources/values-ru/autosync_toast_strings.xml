@@ -3,6 +3,7 @@
     <string name="autosync_label_synced">Синхронизировано</string>
     <string name="autosync_status_title">Статус автосинхронизации</string>
     <string name="autosync_status_synced">Синхронизировано</string>
+    <string name="autosync_status_partial">Частично синхронизировано</string>
     <string name="autosync_status_not_needed">Не требуется</string>
     <string name="autosync_status_in_progress">Выполняется</string>
     <string name="autosync_status_no_fit">Может не совпадать</string>

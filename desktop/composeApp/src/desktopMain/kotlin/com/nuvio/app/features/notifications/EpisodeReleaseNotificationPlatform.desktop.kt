@@ -1,5 +1,6 @@
 package com.nuvio.app.features.notifications
 
+import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.awt.SystemTray
 import java.awt.TrayIcon
 import java.time.LocalDate
@@ -20,7 +21,13 @@ internal actual object EpisodeReleaseNotificationPlatform {
     private fun trayIcon(): TrayIcon? =
         if (SystemTray.isSupported()) SystemTray.getSystemTray().trayIcons.firstOrNull() else null
 
-    actual suspend fun notificationsAuthorized(): Boolean = withContext(Dispatchers.Swing) { trayIcon() != null }
+    actual suspend fun notificationsAuthorized(): Boolean =
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            withContext(Dispatchers.IO) { LinuxNotificationPortal.available() }
+        } else {
+            withContext(Dispatchers.Swing) { trayIcon() != null }
+        }
+
     actual suspend fun requestAuthorization(): Boolean = notificationsAuthorized()
 
     actual suspend fun scheduleEpisodeReleaseNotifications(
@@ -37,7 +44,15 @@ internal actual object EpisodeReleaseNotificationPlatform {
                     val remaining = at - System.currentTimeMillis()
                     if (remaining <= 0L) continue
                     delay(remaining)
-                    releases.forEach { showTestNotification(it) }
+                    for (release in releases) {
+                        try {
+                            showTestNotification(release)
+                        } catch (error: kotlinx.coroutines.CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            // A temporarily unavailable notification service should not cancel future reminders.
+                        }
+                    }
                 }
             }
         }
@@ -51,8 +66,14 @@ internal actual object EpisodeReleaseNotificationPlatform {
     }
 
     actual suspend fun showTestNotification(request: EpisodeReleaseNotificationRequest) {
-        withContext(Dispatchers.Swing) {
-            trayIcon()?.displayMessage(request.notificationTitle, request.notificationBody, TrayIcon.MessageType.INFO)
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            withContext(Dispatchers.IO) {
+                LinuxNotificationPortal.show(request.requestId, request.notificationTitle, request.notificationBody)
+            }
+        } else {
+            withContext(Dispatchers.Swing) {
+                checkNotNull(trayIcon()).displayMessage(request.notificationTitle, request.notificationBody, TrayIcon.MessageType.INFO)
+            }
         }
     }
 }

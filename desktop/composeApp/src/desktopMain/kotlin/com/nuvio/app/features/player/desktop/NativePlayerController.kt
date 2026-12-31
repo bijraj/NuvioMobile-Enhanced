@@ -43,7 +43,9 @@ import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.resumeStartFraction
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
 import com.nuvio.app.features.player.toStorageHexString
+import com.nuvio.app.features.player.seekpreview.DesktopSeekPreview
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.awt.Component
@@ -135,6 +137,7 @@ internal class NativePlayerController(
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
     private val enhancedPlayback = DesktopHostOs.current == DesktopHostOs.LINUX ||
         DesktopHostOs.current == DesktopHostOs.WINDOWS
+    private val preview = DesktopSeekPreview(::refreshControlsForImage)
     private val playbackOptions = mutableMapOf<String, String>()
     private var nightMode = NightMode.OFF
     private var gainDb = 0
@@ -265,6 +268,7 @@ internal class NativePlayerController(
                     false
                 }
                 else -> {
+                    preview.clear(reset = true)
                     pendingSource = pending
                     true
                 }
@@ -571,7 +575,11 @@ internal class NativePlayerController(
                 "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
                 "subsLabel=${stateWithVolume.subtitlesLabel} fullscreen=$isFullscreen"
         }
-        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, ::refreshControlsForImage))
+        if (stateWithVolume.playbackControls.none { it.event == "seekPreview" && it.value == 1 }) preview.clear()
+        NativePlayerBridge.updateControls(
+            current,
+            stateWithVolume.toControlsJson(isFullscreen, ::refreshControlsForImage, preview.position, preview.jpeg),
+        )
     }
 
     private fun refreshControlsForImage() {
@@ -631,6 +639,8 @@ internal class NativePlayerController(
         }
     }
 
+    fun playbackPositionMs(): Long = readState(-1L) { NativePlayerBridge.positionMs(it) }
+
     fun isPausedForMediaControls(): Boolean = readState(true) { current ->
         NativePlayerBridge.isPaused(current) || NativePlayerBridge.isEnded(current)
     }
@@ -678,6 +688,12 @@ internal class NativePlayerController(
         }
         when (type) {
             "cursorActivity" -> host.noteCursorActivity()
+            "previewFrame" -> {
+                val source = pendingSource ?: return
+                if (releaseRequested || source.lavfOptions.isNotEmpty() || !value.isFinite()) return
+                if (controlsState.playbackControls.none { it.event == "seekPreview" && it.value == 1 }) return
+                preview.request(source.sourceUrl, source.headerLines.toHeaderMap(), value.toLong())
+            }
             "scrubChange" -> {
                 val handled = onScrubChange(value.toLong())
                 log.d { "scrubChange positionMs=${value.toLong()} handled=$handled handle=$handle" }
@@ -803,6 +819,7 @@ internal class NativePlayerController(
 
     override val supportsAudioDelay: Boolean get() = enhancedPlayback
     override val supportsNightMode: Boolean get() = enhancedPlayback
+    override val supportsDesktopVideoFilters: Boolean get() = enhancedPlayback
     override val supportsAudioAmplification: Boolean get() = enhancedPlayback
 
     override fun setAudioDelayMs(delayMs: Int) {
@@ -977,6 +994,7 @@ internal class NativePlayerController(
     ) {
         synchronized(lifecycleLock) {
             releaseRequested = true
+            preview.clear(reset = true)
         }
         host.resetCursorVisibility()
         invalidateForRelease()
@@ -1084,6 +1102,7 @@ internal class NativePlayerController(
     }
 
     fun dispose() {
+        preview.clear(reset = true)
         host.resetCursorVisibility()
         val accepted = synchronized(lifecycleLock) {
             if (releaseRequested) {
@@ -1634,9 +1653,18 @@ private data class NativeControlsStructureKey(
     val isInPip: Boolean,
 )
 
-internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
+internal fun PlayerControlsState.toControlsJson(
+    isFullscreen: Boolean,
+    onImageReady: () -> Unit,
+    previewPosition: Long = -1L,
+    previewJpeg: String = "",
+): String =
     buildString {
         append('{')
+        appendJsonField("previewPosition", previewPosition)
+        append(',')
+        appendJsonField("previewJpeg", previewJpeg)
+        append(',')
         appendJsonField("title", title)
         append(',')
         appendJsonField("episodeText", episodeText)
@@ -1959,6 +1987,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("showSubmitIntro", showSubmitIntro)
         append(',')
         appendJsonField("showVideoSettings", showVideoSettings)
+        append(",\"playbackControls\":")
+        append(partyJson.encodeToString(playbackControls))
         append(',')
         appendJsonField("showSources", showSources)
         append(',')

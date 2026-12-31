@@ -166,6 +166,8 @@ private fun NativePlayerSurface(
             getSubtitleHeaders = subtitleHeaders,
             getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
             platform = DesktopAutoSyncMpvPlatform,
+            getPlaybackPositionMs = controller::playbackPositionMs,
+            isPlaybackPaused = controller::isPausedForMediaControls,
             audioFallbackFactory = {
                 createDesktopAudioSyncFallback(
                     scope = autoSyncScope,
@@ -184,7 +186,16 @@ private fun NativePlayerSurface(
         // setSubtitleUri replaces the external subtitles, so the retimed copy takes the original's place.
         autoSyncCoordinator.wrap(controller) { _, path -> controller.setSubtitleUri(path) }
     }
-    val latestControlsState = rememberUpdatedState(playerControlsState)
+    val previewAvailable = androidx.compose.runtime.produceState(false) {
+        value = withContext(Dispatchers.IO) {
+            com.nuvio.app.features.player.seekpreview.desktopSeekPreviewAvailable()
+        }
+    }.value
+    val desktopControls = if (previewAvailable) playerControlsState else {
+        val available = playerControlsState.playbackControls.filterNot { it.event == "seekPreview" }
+        playerControlsState.copy(playbackControls = available, showVideoSettings = available.isNotEmpty())
+    }
+    val latestControlsState = rememberUpdatedState(desktopControls)
     val latestOnPlayerControlsAction = rememberUpdatedState(onPlayerControlsAction)
     val latestOnPlayerControlsEvent = rememberUpdatedState(onPlayerControlsEvent)
     val latestOnPlayerControlsScrubChange = rememberUpdatedState(onPlayerControlsScrubChange)
@@ -312,8 +323,8 @@ private fun NativePlayerSurface(
         controller.setResizeMode(resizeMode)
     }
 
-    LaunchedEffect(controller, playerControlsState) {
-        controller.updateControls(playerControlsState)
+    LaunchedEffect(controller, desktopControls) {
+        controller.updateControls(desktopControls)
         DesktopPlayerPictureInPicture.setWindowTitle(playerControlsState.pipWindowTitle)
     }
 

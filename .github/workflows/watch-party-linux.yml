@@ -98,6 +98,9 @@ jobs:
           grep -Fxq 'app.classpath=$APPDIR/Nuvio-app.jar' "$cfg"
           jar tf "$app_root/lib/app/Nuvio-app.jar" > "$RUNNER_TEMP/classes.list"
           grep -Fxq 'com/nuvio/app/features/party/PartyServerPolicyKt.class' "$RUNNER_TEMP/classes.list"
+          for resource in player-ui/party.js player-ui/controls.js anime4k/Anime4K_Restore_CNN_M.glsl com/nuvio/app/features/player/desktop/DesktopAnimeShaders.class; do
+            grep -Fxq "$resource" "$RUNNER_TEMP/classes.list"
+          done
           mkdir -p flatpak
           cp ./scripts/linux/nuvio-launcher.sh flatpak/nuvio-launcher.sh
           cp ./scripts/linux/linux-shortcut-definition.sh flatpak/linux-shortcut-definition.sh

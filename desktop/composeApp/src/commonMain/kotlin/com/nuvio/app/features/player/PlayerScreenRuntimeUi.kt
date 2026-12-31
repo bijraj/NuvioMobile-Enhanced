@@ -223,7 +223,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             (bufferedSeconds / 10f).coerceIn(0f, 1f)
         }
     }
-    val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
+    if (isDesktop) BindDesktopQuality()
+    val playerSurfaceSourceUrl = when {
+        isP2pPlaybackActive -> p2pResolvedSourceUrl
+        selectedPlayerQualityId != null && playerQualityState.sourceUrl == activeSourceUrl ->
+            activePlaybackSourceUrl ?: activeSourceUrl
+        else -> activeSourceUrl
+    }
     val initialPositionRequestKey = currentInitialPositionRequestKey()
     val currentPlayerSurfaceSource = playerSurfaceSourceUrl?.let { sourceUrl ->
         PlayerSurfaceSource(
@@ -347,7 +353,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             title = chapter.title ?: stringResource(Res.string.compose_player_chapter_number, index + 1),
         )
     }
+    val playbackControls = if (isDesktop) desktopPlaybackControls() else emptyList()
     val playerControlsState = PlayerControlsState(
+        playbackControls = playbackControls,
         chapters = controlChapters,
         chapterTitleEnabled = playerSettingsUiState.chapterTitleEnabled,
         chaptersLabel = stringResource(Res.string.compose_player_chapters),
@@ -394,7 +402,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         lockLabel = stringResource(Res.string.compose_player_lock_controls),
         unlockLabel = stringResource(Res.string.compose_player_unlock_controls),
         submitIntroLabel = stringResource(Res.string.submit_intro_action),
-        videoSettingsLabel = stringResource(Res.string.player_action_video_settings),
+        videoSettingsLabel = stringResource(if (isDesktop) Res.string.compose_settings_page_playback else Res.string.player_action_video_settings),
         tapToUnlockLabel = stringResource(Res.string.compose_player_tap_to_unlock),
         pipLabel = stringResource(Res.string.compose_player_picture_in_picture),
         pipPlaceholderTitle = stringResource(Res.string.compose_player_pip_placeholder_title),
@@ -506,7 +514,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             playerSettingsUiState.introSubmitEnabled &&
             playerSettingsUiState.introDbApiKey.isNotBlank() &&
             !activeSubmitIntroImdbId().isNullOrBlank(),
-        showVideoSettings = isIos,
+        showVideoSettings = isIos || playbackControls.isNotEmpty(),
         showSources = activeVideoId != null,
         showEpisodes = isSeries,
         showExternalPlayer = if (isDesktop) canOpenExternalPlayer() else args.onOpenInExternalPlayer != null,
@@ -1666,7 +1674,7 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         "parentalGuideComplete" -> {
             showParentalGuide = false
         }
-        else -> return handlePartyControlsEvent(type, value)
+        else -> return (isDesktop && handleDesktopPlaybackControl(type, value)) || handlePartyControlsEvent(type, value)
     }
     return true
 }
@@ -2148,6 +2156,7 @@ private data class PlayerControlSubtitleSelection(
 
 private fun autoSyncStatusLabel(state: AutoSyncState): StringResource = when (state) {
     AutoSyncState.SYNCED -> Res.string.autosync_status_synced
+    AutoSyncState.PARTIAL -> Res.string.autosync_status_partial
     AutoSyncState.NOT_NEEDED -> Res.string.autosync_status_not_needed
     AutoSyncState.IN_PROGRESS -> Res.string.autosync_status_in_progress
     AutoSyncState.NO_FIT -> Res.string.autosync_status_no_fit

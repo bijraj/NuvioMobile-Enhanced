@@ -135,3 +135,60 @@ internal actual fun seekPreviewThermalLevel(): Int = 0
 internal actual fun seekPreviewBatteryLow(): Boolean = false
 internal actual fun seekPreviewLowPowerMode(): Boolean = false
 internal actual fun seekPreviewOnWifiOrCable(): Boolean = false
+
+internal fun desktopSeekPreviewAvailable(): Boolean = DesktopFfmpeg.binary != null
+
+/** One active decode, bounded per-source memory cache. All requests and results use the Swing EDT. */
+internal class DesktopSeekPreview(private val refresh: () -> Unit) {
+    private val frames = linkedMapOf<Long, String>()
+    private var source: SeekPreviewFrameSource? = null
+    var position = -1L
+        private set
+    var jpeg = ""
+        private set
+
+    fun request(url: String, headers: Map<String, String>, target: Long) {
+        if (position == target && (source != null || jpeg.isNotEmpty())) return
+        clear()
+        if (target < 0L) return
+        position = target
+        frames[target]?.let {
+            jpeg = it
+            refresh()
+            return
+        }
+        val decoder = openSeekPreviewFrameSource(url, headers) ?: return
+        source = decoder
+        worker.execute {
+            val image = runCatching {
+                decoder.frameJpeg(target, 320)?.takeIf { it.size <= 128 * 1024 }
+                    ?.let { java.util.Base64.getEncoder().encodeToString(it) }
+            }.getOrNull()
+            decoder.close()
+            javax.swing.SwingUtilities.invokeLater {
+                if (decoder !== source) return@invokeLater
+                source = null
+                if (image != null) {
+                    if (frames.size >= 16) frames.remove(frames.keys.first())
+                    frames[target] = image
+                    jpeg = image
+                    refresh()
+                }
+            }
+        }
+    }
+
+    fun clear(reset: Boolean = false) {
+        source?.close()
+        source = null
+        position = -1
+        jpeg = ""
+        if (reset) frames.clear()
+    }
+
+    private companion object {
+        val worker = Executors.newSingleThreadExecutor { job ->
+            Thread(job, "nuvio-seek-preview").apply { isDaemon = true }
+        }
+    }
+}

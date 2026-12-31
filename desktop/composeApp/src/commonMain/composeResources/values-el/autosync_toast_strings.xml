@@ -3,6 +3,7 @@
     <string name="autosync_label_synced">Αυτόματα συγχρονισμένος</string>
     <string name="autosync_status_title">Κατάσταση αυτόματου συγχρονισμού</string>
     <string name="autosync_status_synced">Συγχρονισμένος</string>
+    <string name="autosync_status_partial">Μερικός συγχρονισμός</string>
     <string name="autosync_status_not_needed">Δεν χρειάζεται</string>
     <string name="autosync_status_in_progress">Σε εξέλιξη</string>
     <string name="autosync_status_no_fit">Ίσως δεν ταιριάζει</string>

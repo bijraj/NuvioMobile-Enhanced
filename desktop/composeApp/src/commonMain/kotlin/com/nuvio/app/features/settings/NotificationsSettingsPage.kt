@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsUiState
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.notifications_desktop_session
+import nuvio.composeapp.generated.resources.notifications_desktop_tray
+import com.nuvio.app.isDesktop
+import com.nuvio.app.isWindows
 import nuvio.composeapp.generated.resources.settings_notifications_disabled_in_app
 import nuvio.composeapp.generated.resources.settings_notifications_episode_release_alerts
 import nuvio.composeapp.generated.resources.settings_notifications_episode_release_alerts_description
@@ -43,7 +47,14 @@ internal fun LazyListScope.notificationsSettingsContent(
             SettingsGroup(isTablet = isTablet) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_notifications_episode_release_alerts),
-                    description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
+                    description = stringResource(Res.string.settings_notifications_episode_release_alerts_description) +
+                        if (isDesktop) {
+                            " " + stringResource(
+                                if (isWindows) Res.string.notifications_desktop_tray else Res.string.notifications_desktop_session,
+                            )
+                        } else {
+                            ""
+                        },
                     checked = uiState.isEnabled,
                     enabled = !uiState.isLoading,
                     isTablet = isTablet,

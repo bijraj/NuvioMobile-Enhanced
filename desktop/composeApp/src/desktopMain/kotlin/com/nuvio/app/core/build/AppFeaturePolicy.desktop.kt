@@ -1,13 +1,13 @@
 package com.nuvio.app.core.build
 
-private val isWindowsDesktop = System.getProperty("os.name")
-    ?.startsWith("Windows", ignoreCase = true)
-    ?: false
+import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.features.settings.DesktopTraySettings
 
 actual object AppFeaturePolicy {
     actual val pluginsEnabled: Boolean = true
     actual val downloadsEnabled: Boolean = true
-    actual val notificationsEnabled: Boolean = false
+    actual val notificationsEnabled: Boolean
+        get() = DesktopHostOs.current == DesktopHostOs.LINUX || DesktopTraySettings.isSupported
     actual val supportersContributorsPageEnabled: Boolean = true
     actual val donationActionsEnabled: Boolean = true
     actual val donationProgressEnabled: Boolean = false

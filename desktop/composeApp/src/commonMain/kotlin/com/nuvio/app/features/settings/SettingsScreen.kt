@@ -101,9 +101,9 @@ import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
-import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.isIos
+import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_page_root
 import kotlinx.coroutines.delay
@@ -117,19 +117,14 @@ private val SettingsSearchRevealThreshold = 28.dp
 private const val SettingsSearchRevealAnimationMillis = 240L
 private const val SettingsSearchRevealHapticDelayMillis = 90L
 
-@Composable
-private fun watchPartyRow(onClick: () -> Unit): (() -> Unit)? {
-    val available by PartyRepository.available.collectAsStateWithLifecycle()
-    return onClick.takeIf { available }
-}
-
 private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
-        SettingsPage.Usenet, SettingsPage.UsenetSorting,
+        SettingsPage.Usenet, SettingsPage.UsenetSorting, SettingsPage.UsenetFilters, SettingsPage.UsenetSortPriority,
         SettingsPage.UsenetDiagnostics, SettingsPage.UsenetStats ->
             UsenetRepository.isSupported
+        SettingsPage.Notifications -> AppFeaturePolicy.notificationsEnabled
         SettingsPage.PlaybackBuffer -> !isIos
         else -> true
     }
@@ -605,7 +600,7 @@ private fun MobileSettingsScreen(
             WhatsNewSettingsScreen(onBack = onNavigateBack)
         } else {
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         ScreenActivityEffect(listState) { screenActive ->
@@ -652,6 +647,7 @@ private fun MobileSettingsScreen(
                 }
                 SettingsSearchTarget.Collections -> onCollectionsClick()
                 SettingsSearchTarget.SwitchProfile -> onSwitchProfile?.invoke()
+                SettingsSearchTarget.WatchParty -> onWatchPartyClick()
                 SettingsSearchTarget.CheckForUpdates -> onCheckForUpdatesClick?.invoke()
             }
         }
@@ -669,7 +665,6 @@ private fun MobileSettingsScreen(
             }
         }
 
-        val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
         val profileDrawsOwnChrome = page == SettingsPage.Profile && showInternalHeader && !LocalUseNativeNavigation.current
         ProfileInsightsPullToRefresh(enabled = page == SettingsPage.Profile) {
         NuvioScreen(
@@ -723,7 +718,8 @@ private fun MobileSettingsScreen(
                             } else {
                                 null
                             },
-                            onWatchPartyClick = watchPartyRowClick,
+                            onWatchPartyClick = onWatchPartyClick,
+                            showNotificationsEntry = AppFeaturePolicy.notificationsEnabled,
                         )
                     }
                 }
@@ -839,10 +835,14 @@ private fun MobileSettingsScreen(
                 SettingsPage.Usenet -> usenetSettingsContent(
                     isTablet = false,
                     onSortingClick = { onPageChange(SettingsPage.UsenetSorting) },
+                    onFiltersClick = { onPageChange(SettingsPage.UsenetFilters) },
+                    onSortPriorityClick = { onPageChange(SettingsPage.UsenetSortPriority) },
                     onDiagnosticsClick = { onPageChange(SettingsPage.UsenetDiagnostics) },
                     onStatsClick = { onPageChange(SettingsPage.UsenetStats) },
                 )
                 SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
+                SettingsPage.UsenetFilters -> usenetFiltersContent(isTablet = false)
+                SettingsPage.UsenetSortPriority -> usenetSortPriorityContent(isTablet = false)
                 SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
                 SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
                 SettingsPage.Addons -> addonsSettingsContent(addonListRows)
@@ -1091,7 +1091,7 @@ private fun TabletSettingsScreen(
                 WhatsNewSettingsScreen(onBack = onNavigateBack)
             } else {
             var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-            var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+            var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
@@ -1104,6 +1104,7 @@ private fun TabletSettingsScreen(
                     }
                     SettingsSearchTarget.Collections -> onCollectionsClick()
                     SettingsSearchTarget.SwitchProfile -> onSwitchProfile?.invoke()
+                    SettingsSearchTarget.WatchParty -> onWatchPartyClick()
                     SettingsSearchTarget.CheckForUpdates -> onCheckForUpdatesClick?.invoke()
                 }
             }
@@ -1137,7 +1138,6 @@ private fun TabletSettingsScreen(
                     listState.animateScrollToItem(0)
                 }
             }
-            val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
             ProfileInsightsPullToRefresh(enabled = page == SettingsPage.Profile) {
             NuvioReorderableLazyColumn(
                 state = listState,
@@ -1203,7 +1203,8 @@ private fun TabletSettingsScreen(
                                 } else {
                                     null
                                 },
-                                onWatchPartyClick = watchPartyRowClick,
+                                onWatchPartyClick = onWatchPartyClick,
+                                showNotificationsEntry = AppFeaturePolicy.notificationsEnabled,
                                 category = activeCategory,
                             )
                         }
@@ -1319,10 +1320,14 @@ private fun TabletSettingsScreen(
                     SettingsPage.Usenet -> usenetSettingsContent(
                         isTablet = true,
                         onSortingClick = { openInlinePage(SettingsPage.UsenetSorting) },
+                        onFiltersClick = { openInlinePage(SettingsPage.UsenetFilters) },
+                        onSortPriorityClick = { openInlinePage(SettingsPage.UsenetSortPriority) },
                         onDiagnosticsClick = { openInlinePage(SettingsPage.UsenetDiagnostics) },
                         onStatsClick = { openInlinePage(SettingsPage.UsenetStats) },
                     )
                     SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = true)
+                    SettingsPage.UsenetFilters -> usenetFiltersContent(isTablet = true)
+                    SettingsPage.UsenetSortPriority -> usenetSortPriorityContent(isTablet = true)
                     SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = true)
                     SettingsPage.UsenetStats -> usenetStatsContent(isTablet = true)
                     SettingsPage.Addons -> addonsSettingsContent(addonListRows)

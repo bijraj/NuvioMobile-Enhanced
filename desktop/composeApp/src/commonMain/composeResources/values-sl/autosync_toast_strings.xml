@@ -3,6 +3,7 @@
     <string name="autosync_label_synced">Samodejno usklajeno</string>
     <string name="autosync_status_title">Stanje samodejne uskladitve</string>
     <string name="autosync_status_synced">Usklajeno</string>
+    <string name="autosync_status_partial">Delno sinhronizirano</string>
     <string name="autosync_status_not_needed">Ni potrebno</string>
     <string name="autosync_status_in_progress">V teku</string>
     <string name="autosync_status_no_fit">Morda se ne ujema</string>

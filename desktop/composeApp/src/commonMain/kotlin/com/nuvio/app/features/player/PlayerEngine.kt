@@ -7,6 +7,7 @@ import com.nuvio.app.features.streams.StreamBadge
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
     val supportsNightMode: Boolean get() = true
+    val supportsDesktopVideoFilters: Boolean get() = false
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -359,6 +360,7 @@ data class PlayerControlsState(
     val submitIntroSuccessToken: Long = 0L,
     val notificationMessage: String = "",
     val notificationToken: Long = 0L,
+    val playbackControls: List<PlayerPlaybackControl> = emptyList(),
     val party: PlayerControlPartyState = PlayerControlPartyState(),
     val badges: List<StreamBadge> = emptyList(),
     val chapters: List<PlayerControlChapter> = emptyList(),

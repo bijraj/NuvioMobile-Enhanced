@@ -271,6 +271,10 @@
           <div class="player-badges" id="playerBadges" hidden></div>
         </section>
         <div class="chapter-title" id="chapterTitle" hidden></div>
+        <div class="seek-preview" id="seekPreview" aria-hidden="true" hidden>
+          <img id="seekPreviewImage" alt="" hidden>
+          <span id="seekPreviewTime"></span>
+        </div>
         <input id="seek" class="scrub" type="range" min="0" max="1000" value="0" aria-label="Seek">
         <div class="chapter-marks" id="chapterMarks" aria-hidden="true"></div>
         <div class="time-row">
@@ -308,6 +312,15 @@
       <section class="player-toast" id="playerToast" aria-live="polite" aria-atomic="true" aria-hidden="true">
         <svg class="player-toast-icon" id="playerToastIcon" aria-hidden="true" hidden><use id="playerToastIconUse" href="#icon-speed"></use></svg>
         <span class="player-toast-text" id="playerToastText"></span>
+      </section>
+      <section class="modal-layer" id="playbackSettingsModal" role="dialog" aria-modal="true" aria-labelledby="playbackSettingsPanel" hidden>
+        <div class="track-panel">
+          <div class="playback-settings-header">
+            <div id="playbackSettingsPanel">Playback</div>
+            <button class="panel-button" type="button" id="playbackSettingsClose">Close</button>
+          </div>
+          <div class="track-list" id="playbackSettingsList"></div>
+        </div>
       </section>
       <section class="modal-layer player-rail-modal" id="speedModal" aria-label="Playback speed" hidden>
         <div class="track-panel audio-rail-panel">

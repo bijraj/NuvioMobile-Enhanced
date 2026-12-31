@@ -38,7 +38,7 @@ class HomeHeroPagerTest {
     }
 
     @Test
-    fun backdropFillsTheWindowAndScrollsAwayWithTheHero() {
+    fun backdropLeavesRoomForTheSidebarAndScrollsAwayWithTheHero() {
         val state = LazyListState()
         val sidebar = DesktopSidebarCollapsedWidth
         val viewportHeight = 700.dp
@@ -58,13 +58,16 @@ class HomeHeroPagerTest {
         val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
         val backdrop = compose.onNodeWithContentDescription("Hero 0")
         val catalog = compose.onNodeWithTag("catalog")
-        assertEquals(window, backdrop.fetchSemanticsNode().boundsInRoot)
+        val image = backdrop.fetchSemanticsNode().boundsInRoot
         val row = catalog.fetchSemanticsNode().boundsInRoot
+        assertEquals(row.left, image.left, 1f)
+        assertEquals(window.right, image.right, 1f)
+        assertTrue(image.bottom <= row.top + 1f)
         assertTrue(row.left > window.left && row.top < window.bottom)
         assertTrue(compose.onNodeWithText("Hero 0").fetchSemanticsNode().boundsInRoot.left >= row.left)
 
         compose.runOnIdle { state.requestScrollToItem(0, 180) }
-        assertEquals(window.bottom - 180f, backdrop.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        assertTrue(backdrop.fetchSemanticsNode().boundsInRoot.bottom < image.bottom)
         assertEquals(row.top - 180f, catalog.fetchSemanticsNode().boundsInRoot.top, 1f)
 
         compose.runOnIdle { state.requestScrollToItem(1) }

@@ -3,6 +3,7 @@
 
     <string name="autosync_status_title">Stato Auto Sync</string>
     <string name="autosync_status_synced">Sincronizzato</string>
+    <string name="autosync_status_partial">Sincronizzato parzialmente</string>
     <string name="autosync_status_not_needed">Non necessario</string>
     <string name="autosync_status_in_progress">In corso</string>
     <string name="autosync_status_no_fit">Potrebbe non corrispondere</string>

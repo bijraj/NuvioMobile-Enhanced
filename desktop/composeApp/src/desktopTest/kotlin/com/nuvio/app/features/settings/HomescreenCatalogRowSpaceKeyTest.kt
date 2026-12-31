@@ -285,6 +285,7 @@ class HomescreenCatalogRowSpaceKeyTest {
                                     item = item.copy(customTitle = it)
                                 },
                                 onEnabledChange = {},
+                                onRowPlacementChange = { item = item.copy(rowPlacement = it) },
                                 dragHandleScope = this@ReorderableItem,
                             )
                         }

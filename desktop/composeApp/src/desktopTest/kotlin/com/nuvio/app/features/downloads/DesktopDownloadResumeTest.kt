@@ -72,6 +72,7 @@ class DesktopDownloadResumeTest {
                     completed.countDown()
                 },
                 onPaused = { completed.countDown() },
+                onQueued = {},
             )
 
             assertTrue(completed.await(60, TimeUnit.SECONDS), "download did not finish")
@@ -115,6 +116,7 @@ class DesktopDownloadResumeTest {
                 onSuccess = { _, _ -> },
                 onFailure = {},
                 onPaused = { paused.countDown() },
+                onQueued = {},
             )
             assertTrue(headersReceived.await(5, TimeUnit.SECONDS))
             handle.cancel()
@@ -162,6 +164,7 @@ class DesktopDownloadResumeTest {
                     completed.countDown()
                 },
                 onPaused = { completed.countDown() },
+                onQueued = {},
             )
 
             assertTrue(completed.await(10, TimeUnit.SECONDS), "download did not finish")
@@ -217,6 +220,7 @@ class DesktopDownloadResumeTest {
                     completed.countDown()
                 },
                 onPaused = { completed.countDown() },
+                onQueued = {},
             )
 
             assertTrue(completed.await(10, TimeUnit.SECONDS), "download did not finish")

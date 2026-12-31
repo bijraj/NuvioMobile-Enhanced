@@ -3,8 +3,10 @@ package com.nuvio.app.features.home
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,12 +22,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import coil3.asImage
-import com.nuvio.app.core.ui.NuvioScreen
+import coil3.compose.LocalPlatformContext
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.loadArtworkThumbnail
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.home.components.HomeBackdrop
 import com.nuvio.app.features.home.components.HomeBackdropState
-import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.home.components.rememberHomeBackdrop
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
@@ -59,20 +61,25 @@ class HomeBackdropTest {
         compose.setContent {
             NuvioTheme {
                 backdrop = rememberHomeBackdrop(items, mode)
-                NuvioScreen(
-                    modifier = Modifier.size(900.dp, 700.dp).testTag("home"),
-                    horizontalPadding = 0.dp,
-                    topPadding = 0.dp,
-                    listState = list,
-                    backdrop = { HomeBackdrop(backdrop, list) },
-                ) {
-                    item {
-                        HomeHeroSection(
-                            items, Modifier.testTag("hero"), viewportHeight = 700.dp,
-                            listState = list, backdrop = backdrop,
-                        )
+                val context = LocalPlatformContext.current
+                Box(Modifier.size(900.dp, 700.dp).testTag("home")) {
+                    HomeBackdrop(backdrop, list)
+                    LazyColumn(state = list) {
+                        item {
+                            HorizontalPager(
+                                state = backdrop.pagerState,
+                                modifier = Modifier.size(900.dp, 580.dp).testTag("hero"),
+                                beyondViewportPageCount = 1,
+                            ) { page ->
+                                val url = items[page % items.size].banner!!
+                                LaunchedEffect(backdrop, url) {
+                                    val image = loadArtworkThumbnail(context, url) ?: return@LaunchedEffect
+                                    backdrop.prepare(url, image)
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.size(900.dp, 800.dp)) }
                     }
-                    item { Spacer(Modifier.size(900.dp, 800.dp)) }
                 }
             }
         }

@@ -83,4 +83,10 @@
     <string name="party_chat_new_messages">New messages</string>
     <string name="party_companion_chatting_as">Chatting as %1$s</string>
     <string name="party_companion_seat_left">Your other device left the watch party.</string>
+    <string name="settings_active_server">Active server</string>
+    <string name="party_active_server">Active server · %1$s</string>
+    <string name="party_server_unavailable">Watch party unavailable on %1$s</string>
+    <string name="party_server_guidance">Watch party is unavailable on %1$s. Ask the server administrator to enable it, or sign out and select the same server as your host before signing back in.</string>
+    <string name="notifications_desktop_session">Alerts are delivered while Nuvio is running.</string>
+    <string name="notifications_desktop_tray">Turn on Close to tray in Advanced settings and keep Nuvio running to receive alerts.</string>
 </resources>

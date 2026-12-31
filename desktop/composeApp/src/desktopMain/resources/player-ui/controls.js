@@ -1073,6 +1073,7 @@ const modalByName = {
   audio: audioModal,
   subtitles: subtitleModal,
   speed: speedModal,
+  videoSettings: document.getElementById("playbackSettingsModal"),
   sources: sourceModal,
   episodes: episodesModal,
   chapters: chaptersModal,
@@ -1210,6 +1211,82 @@ const speedOptions = [
   { value: 1.75, label: "1.75x" },
   { value: 2.0, label: "2x" },
 ];
+
+const playbackPanel = document.getElementById("playbackSettingsPanel");
+const playbackList = document.getElementById("playbackSettingsList");
+const playbackClose = document.getElementById("playbackSettingsClose");
+let playbackSignature = "";
+playbackClose.addEventListener("click", () => {
+  closePlayerModal(true);
+  videoSettingsButton.focus();
+});
+
+const renderPlaybackSettings = () => {
+  const options = normalizeItems(state.playbackControls);
+  if (!options.length) {
+    closePlayerModal(true);
+    return;
+  }
+  const label = state.videoSettingsLabel || "Playback";
+  playbackPanel.textContent = label;
+  playbackClose.textContent = state.panelCloseLabel || "Close";
+  const signature = JSON.stringify(options);
+  if (signature === playbackSignature) return;
+  playbackSignature = signature;
+  const focused = document.activeElement?.dataset?.playbackKey;
+  const scroll = playbackList.scrollTop;
+  playbackList.textContent = "";
+  options.forEach(option => {
+    const group = document.createElement("section");
+    group.className = "playback-setting";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", option.label);
+    const title = document.createElement("div");
+    title.className = "style-label";
+    title.textContent = option.label;
+    group.appendChild(title);
+    const row = document.createElement("div");
+    row.className = "playback-choices";
+    const addButton = (text, value, key) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.dataset.playbackKey = option.event + "-" + key;
+      button.addEventListener("click", event => {
+        event.stopPropagation();
+        send(option.event, value);
+        if (option.event === "quality") closePlayerModal(false);
+      });
+      row.appendChild(button);
+      return button;
+    };
+    if (option.choices.length) {
+      option.choices.forEach((text, index) => {
+        const button = addButton(text, index, index);
+        button.setAttribute("aria-pressed", String(index === option.value));
+      });
+    } else {
+      const minus = addButton("−", Math.max(option.min, option.value - option.step), "minus");
+      minus.disabled = option.value <= option.min;
+      minus.setAttribute("aria-label", option.label + " −" + option.step + option.unit);
+      const value = document.createElement("output");
+      value.className = "stepper-value";
+      value.textContent = option.value + option.unit;
+      row.appendChild(value);
+      const plus = addButton("+", Math.min(option.max, option.value + option.step), "plus");
+      plus.disabled = option.value >= option.max;
+      plus.setAttribute("aria-label", option.label + " +" + option.step + option.unit);
+      addButton(state.resetLabel || "Reset", option.reset, "reset").disabled = option.value === option.reset;
+    }
+    group.appendChild(row);
+    playbackList.appendChild(group);
+  });
+  playbackList.scrollTop = scroll;
+  if (focused) {
+    const buttons = Array.from(playbackList.querySelectorAll("button"));
+    buttons.find(button => button.dataset.playbackKey === focused)?.focus({ preventScroll: true });
+  }
+};
 
 const renderSpeedOptionList = () => {
   if (!speedOptionList) return;
@@ -2508,6 +2585,7 @@ const renderActiveModal = (modalOpened = false) => {
   if (activeModal === "audio") renderAudioTrackList();
   if (activeModal === "subtitles") renderSubtitleModal();
   if (activeModal === "speed") renderSpeedOptionList();
+  if (activeModal === "videoSettings") renderPlaybackSettings();
   if (activeModal === "sources") renderSourceModal(modalOpened);
   if (activeModal === "episodes") renderEpisodesModal(modalOpened);
   if (activeModal === "chapters") renderChaptersModal(modalOpened);
@@ -2908,6 +2986,7 @@ const renderChrome = () => {
   setAttr(backButton, "aria-label", state.closeLabel || "Close player");
   setAttr(submitIntroButton, "aria-label", state.submitIntroLabel || "Submit Intro");
   setAttr(videoSettingsButton, "aria-label", state.videoSettingsLabel || "Video settings");
+  setAttr(videoSettingsButton, "title", state.videoSettingsLabel || "Playback");
   setProgress(positionMs, durationMs, bufferedPositionMs);
   if (showError) {
     skipPrompt.classList.remove("visible", "show-progress");
@@ -2918,6 +2997,7 @@ const renderChrome = () => {
     renderNativePlaybackPrompts();
   }
   renderPartyChrome();
+  renderPreview();
   syncChromeAutoHideTimer(showOpening);
 };
 
@@ -3281,6 +3361,11 @@ document.querySelectorAll("[data-command]").forEach(button => {
     }
     if (command === "subtitles") {
       openPlayerModal("subtitles");
+      return;
+    }
+    if (command === "videoSettings") {
+      openPlayerModal("videoSettings");
+      playbackClose.focus();
       return;
     }
     if (command === "speed") {
@@ -3695,15 +3780,77 @@ const resetDismissedNextEpisodeCard = () => {
 nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
 nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
 
+const preview = document.getElementById("seekPreview");
+const previewImage = document.getElementById("seekPreviewImage");
+const previewTime = document.getElementById("seekPreviewTime");
+let previewPosition = -1;
+let previewTimer = 0;
+
+const canPreview = () => normalizeItems(state.playbackControls)
+  .some(option => option.event === "seekPreview" && option.value === 1);
+
+const hidePreview = () => {
+  window.clearTimeout(previewTimer);
+  if (previewPosition >= 0) send("previewFrame", -1);
+  previewPosition = -1;
+  preview.hidden = true;
+  previewImage.hidden = true;
+  previewImage.removeAttribute("src");
+};
+
+const renderPreview = () => {
+  if (previewPosition < 0) return;
+  if (!canPreview() || activeModal || !state.controlsVisible) {
+    hidePreview();
+    return;
+  }
+  if (state.previewPosition === previewPosition && state.previewJpeg) {
+    previewImage.src = "data:image/jpeg;base64," + state.previewJpeg;
+    previewImage.hidden = false;
+  }
+};
+
+const requestPreview = positionMs => {
+  const duration = Number(state.durationMs);
+  if (!canPreview() || !duration || duration < 0 || activeModal) return;
+  const fraction = Math.min(1, Math.max(0, positionMs / duration));
+  const target = Math.floor(fraction * Math.max(0, duration - 1) / 1000) * 1000;
+  preview.hidden = false;
+  previewTime.textContent = formatTime(positionMs);
+  const halfWidth = preview.offsetWidth / 2;
+  const x = Math.min(seek.clientWidth - halfWidth, Math.max(halfWidth, fraction * seek.clientWidth));
+  preview.style.left = (seek.offsetLeft + x) + "px";
+  preview.style.bottom = (seek.parentElement.clientHeight - seek.offsetTop + 12) + "px";
+  if (target === previewPosition) return;
+  previewPosition = target;
+  previewImage.hidden = true;
+  window.clearTimeout(previewTimer);
+  // Only start FFmpeg once the pointer settles. While it moves, show the exact time immediately.
+  previewTimer = window.setTimeout(() => send("previewFrame", target), 110);
+};
+
+seek.addEventListener("pointermove", event => {
+  if (isScrubbing || event.pointerType === "touch") return;
+  const rect = seek.getBoundingClientRect();
+  const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  requestPreview(fraction * Number(state.durationMs));
+});
+seek.addEventListener("pointerleave", () => { if (!isScrubbing) hidePreview(); });
+seek.addEventListener("pointercancel", hidePreview);
+seek.addEventListener("blur", hidePreview);
+window.addEventListener("blur", hidePreview);
+
 seek.addEventListener("input", () => {
   noteChromeActivity();
   isScrubbing = true;
   scrubPositionMs = rangePositionMs();
   setProgress(scrubPositionMs, state.durationMs, state.bufferedPositionMs);
+  requestPreview(scrubPositionMs);
   send("scrubChange", scrubPositionMs);
 });
 
 seek.addEventListener("change", () => {
+  hidePreview();
   noteChromeActivity();
   scrubPositionMs = rangePositionMs();
   isScrubbing = false;

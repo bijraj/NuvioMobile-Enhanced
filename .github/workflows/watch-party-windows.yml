@@ -90,7 +90,10 @@ jobs:
             'com/nuvio/app/features/party/PartyRepository.class',
             'com/nuvio/app/features/party/PartySync.class',
             'com/nuvio/app/features/party/PartyServerPolicyKt.class',
-            'player-ui/party.js'
+            'player-ui/party.js',
+            'player-ui/controls.js',
+            'anime4k/Anime4K_Restore_CNN_M.glsl',
+            'com/nuvio/app/features/player/desktop/DesktopAnimeShaders.class'
           )
           foreach ($entry in $required) {
             if ($entries -cnotcontains $entry) { throw "Missing $entry from application JAR" }
@@ -112,6 +115,8 @@ jobs:
           & .\gradlew.bat `
             :composeApp:desktopTest `
             --tests "com.nuvio.app.features.party.*" `
+            --tests "com.nuvio.app.features.autosync.AutoSyncProgressive*Test" `
+            --tests "com.nuvio.app.features.autosync.AutoSyncLocalAlignmentTest" `
             --tests "com.nuvio.app.core.deeplink.AppUrlBridgeTest" `
             --tests "com.nuvio.app.core.network.RealtimeSocketFactoryTest" `
             "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `

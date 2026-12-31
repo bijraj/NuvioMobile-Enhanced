@@ -33,6 +33,9 @@ import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.network.ServerConfigurationRepository
+import io.ktor.http.Url
+import nuvio.composeapp.generated.resources.settings_active_server
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -54,6 +57,17 @@ import nuvio.composeapp.generated.resources.settings_account_status
 import nuvio.composeapp.generated.resources.settings_account_status_anonymous
 import nuvio.composeapp.generated.resources.settings_account_status_signed_in
 import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun activeServerHost(): String {
+    val server by ServerConfigurationRepository.active.collectAsStateWithLifecycle()
+    return remember(server.backendUrl) {
+        runCatching {
+            val url = Url(server.backendUrl)
+            if (url.port == url.protocol.defaultPort) url.host else "${url.host}:${url.port}"
+        }.getOrDefault("—")
+    }
+}
 
 internal fun LazyListScope.accountSettingsContent(
     isTablet: Boolean,
@@ -86,6 +100,12 @@ private fun AccountSettingsBody(
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(modifier = Modifier.height(14.dp))
+
+            AccountInfoRow(
+                label = stringResource(Res.string.settings_active_server),
+                value = activeServerHost(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
 
             when (val state = authState) {
                 is AuthState.Authenticated -> {

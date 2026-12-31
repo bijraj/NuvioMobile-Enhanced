@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -59,6 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 
 internal sealed class SettingsSearchTarget {
     data class Page(val page: SettingsPage) : SettingsSearchTarget()
+    object WatchParty : SettingsSearchTarget()
     object Collections : SettingsSearchTarget()
     object SwitchProfile : SettingsSearchTarget()
     object CheckForUpdates : SettingsSearchTarget()
@@ -67,6 +70,7 @@ internal sealed class SettingsSearchTarget {
 internal val SettingsSearchTarget.icon: ImageVector
     get() = when (this) {
         is SettingsSearchTarget.Page -> page.icon
+        SettingsSearchTarget.WatchParty -> Icons.Rounded.Groups
         SettingsSearchTarget.Collections -> Icons.Default.CollectionsBookmark
         SettingsSearchTarget.SwitchProfile -> Icons.Default.People
         SettingsSearchTarget.CheckForUpdates -> Icons.Default.CloudDownload
@@ -220,6 +224,21 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.compose_settings_root_account_description),
         category = accountCategory,
     )
+    add(
+        key = "active-server",
+        title = stringResource(Res.string.settings_active_server),
+        page = accountPage,
+        category = accountCategory,
+        target = SettingsSearchTarget.Page(SettingsPage.Account),
+    )
+    add(
+        key = "watch-party",
+        title = stringResource(Res.string.party_join_title),
+        description = stringResource(Res.string.party_settings_description),
+        page = stringResource(Res.string.party_title),
+        category = accountCategory,
+        target = SettingsSearchTarget.WatchParty,
+    )
     addPage(
         page = SettingsPage.TraktAuthentication,
         key = "tracking",
@@ -334,12 +353,14 @@ internal fun settingsSearchEntries(
         title = integrationsPage,
         description = stringResource(Res.string.compose_settings_root_integrations_description),
     )
-    addPage(
-        page = SettingsPage.Notifications,
-        key = "notifications",
-        title = notificationsPage,
-        description = stringResource(Res.string.compose_settings_root_notifications_description),
-    )
+    if (AppFeaturePolicy.notificationsEnabled) {
+        addPage(
+            page = SettingsPage.Notifications,
+            key = "notifications",
+            title = notificationsPage,
+            description = stringResource(Res.string.compose_settings_root_notifications_description),
+        )
+    }
     if (supportersContributorsPageEnabled) {
         addPage(
             page = SettingsPage.SupportersContributors,
@@ -443,6 +464,20 @@ internal fun settingsSearchEntries(
         title = stringResource(Res.string.settings_appearance_section_theme),
         pageLabel = appearancePage,
         section = stringResource(Res.string.settings_appearance_section_theme),
+    )
+    addRow(
+        page = SettingsPage.Appearance,
+        key = "custom-theme",
+        title = stringResource(Res.string.custom_theme_edit),
+        pageLabel = appearancePage,
+        section = stringResource(Res.string.settings_appearance_section_theme),
+    )
+    addRow(
+        page = SettingsPage.Appearance,
+        key = "custom-font",
+        title = stringResource(Res.string.settings_appearance_custom_font),
+        pageLabel = appearancePage,
+        section = stringResource(Res.string.settings_appearance_section_display),
     )
     addRow(
         page = SettingsPage.Appearance,
@@ -1114,22 +1149,31 @@ internal fun settingsSearchEntries(
         )
     }
 
-    val notificationsAlerts = stringResource(Res.string.settings_notifications_section_alerts)
-    addRow(
-        page = SettingsPage.Notifications,
-        key = "episode-release-alerts",
-        title = stringResource(Res.string.settings_notifications_episode_release_alerts),
-        description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
-        pageLabel = notificationsPage,
-        section = notificationsAlerts,
+    addPage(
+        page = SettingsPage.LiveTv,
+        key = "live-tv",
+        title = stringResource(Res.string.compose_settings_page_live_tv),
+        description = stringResource(Res.string.live_tv_settings_description),
     )
-    addRow(
-        page = SettingsPage.Notifications,
-        key = "notification-test",
-        title = stringResource(Res.string.settings_notifications_test_title),
-        pageLabel = notificationsPage,
-        section = stringResource(Res.string.settings_notifications_section_test),
-    )
+
+    if (AppFeaturePolicy.notificationsEnabled) {
+        val notificationsAlerts = stringResource(Res.string.settings_notifications_section_alerts)
+        addRow(
+            page = SettingsPage.Notifications,
+            key = "episode-release-alerts",
+            title = stringResource(Res.string.settings_notifications_episode_release_alerts),
+            description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
+            pageLabel = notificationsPage,
+            section = notificationsAlerts,
+        )
+        addRow(
+            page = SettingsPage.Notifications,
+            key = "notification-test",
+            title = stringResource(Res.string.settings_notifications_test_title),
+            pageLabel = notificationsPage,
+            section = stringResource(Res.string.settings_notifications_section_test),
+        )
+    }
 
     addRow(
         page = SettingsPage.TraktAuthentication,
@@ -1166,6 +1210,19 @@ internal fun settingsSearchEntries(
         section = stringResource(Res.string.settings_tracking_services),
         category = accountCategory,
     )
+    listOf(
+        "anilist" to Res.string.tracking_source_anilist,
+        "wetrakr" to Res.string.tracking_source_wetrakr,
+        "publicmetadb" to Res.string.tracking_source_publicmetadb,
+    ).forEach { (key, label) ->
+        addRow(
+            page = SettingsPage.TraktAuthentication,
+            key = "$key-authentication",
+            title = stringResource(label),
+            pageLabel = trackingPage,
+            section = stringResource(Res.string.settings_tracking_services),
+        )
+    }
     listOf(
         PlaybackSearchRow("trakt-library-source", stringResource(Res.string.trakt_library_source_title), stringResource(Res.string.trakt_library_source_subtitle)),
         PlaybackSearchRow("trakt-watch-progress", stringResource(Res.string.trakt_watch_progress_title), stringResource(Res.string.trakt_watch_progress_subtitle)),

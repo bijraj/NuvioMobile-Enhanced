@@ -2,6 +2,7 @@
     <string name="autosync_label_synced">Dopasowane</string>
     <string name="autosync_status_title">Status synchronizacji</string>
     <string name="autosync_status_synced">Zsynchronizowano</string>
+    <string name="autosync_status_partial">Częściowo zsynchronizowano</string>
     <string name="autosync_status_not_needed">Niepotrzebna</string>
     <string name="autosync_status_in_progress">W toku</string>
     <string name="autosync_status_no_fit">Mogą nie pasować</string>
