@@ -2,11 +2,11 @@
 
 [Download builds for all platforms](https://github.com/bijraj/NuvioMobile-Enhanced/releases) · [Watch Party source](https://github.com/bijraj/NuvioMobile-Enhanced/tree/watch-party)
 
-This community fork builds on [NuvioMobile-Enhanced](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/tree/1c0984f781a81872350c845c25a8b50da6c069fe) and [NuvioDesktop](https://github.com/bijraj/NuvioDesktop/tree/f2899f2f97ee54168c4983820fdb6a826e1cbd8e). The installation links in the original Enhanced documentation below refer to that project's builds.
+This community fork builds on [NuvioMobile-Enhanced](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/tree/1c0984f781a81872350c845c25a8b50da6c069fe) and [NuvioDesktop](https://github.com/bijraj/NuvioDesktop/tree/f2899f2f97ee54168c4983820fdb6a826e1cbd8e). Mobile and desktop builds share a release page. The screenshots and mobile feature guide below come from the Enhanced project.
 
 1. Use separate accounts on the same Watch Party server. On the sign-in screen, choose **⋮ → Connect to custom server** for a self-hosted setup.
 2. Start a movie or episode in the built-in player. Open the group icon and select **Start watch party**.
-3. On the other device open **Settings → You → Watch party**, enter the six-character code and select a matching source. Keep stream sharing off for private sources.
+3. On the other device open **Settings → You → Join a watch party**, enter the six-character code and select a matching source. You can also search Settings for **Watch party**. The entry shows the active server and tells you if the feature is unavailable there. Keep stream sharing off for private sources.
 
 Android hosts can switch apps while the hosting notification is active. Swiping away the task leaves the party. iOS uses Picture in Picture or the playing movie’s audio when available. The system can suspend idle playback. The iOS package needs your own signing and provisioning.
 
@@ -26,7 +26,7 @@ Android hosts can switch apps while the hosting notification is active. Swiping 
   </p>
 
   <p>
-    <a href="https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases/latest">Releases</a> ·
+    <a href="https://github.com/bijraj/NuvioMobile-Enhanced/releases">Releases</a> ·
     <a href="https://github.com/NuvioMedia/NuvioMobile">Upstream project</a> ·
     <a href="https://nuvio.tv">nuvio.tv</a> ·
     <a href="https://nuvio.tv/support">Support Nuvio</a>
@@ -69,28 +69,22 @@ Android hosts can switch apps while the hosting notification is active. Swiping 
 
 ## Install
 
-### iOS — AltStore / SideStore
+Choose your device on the [Watch Party releases page](https://github.com/bijraj/NuvioMobile-Enhanced/releases). The original Enhanced app's update feed installs a different build.
 
-Add this source, then install **Nuvio Enhanced** from it:
+| Device | Package | Setup |
+| --- | --- | --- |
+| Android | Full debug APK | Uses its own app ID. The runner signs each test build with a temporary key. Back up local data before removing an earlier Enhanced test build. |
+| iPhone or iPad | Unsigned IPA | Sign the app and its widget with your own provisioning before sideloading. |
+| Windows x64 | Portable ZIP | Extract the whole folder and launch Nuvio.exe. |
+| Linux x86-64 | Flatpak or DEB | Use the Flatpak on distributions with Flatpak support or install the DEB on Debian or Ubuntu. |
 
-```
-https://github.com/luqmanfadlli/NuvioMobile-Enhanced/raw/refs/heads/enhanced/store.json
-```
-or grab the IPA from [the latest release](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases/latest).
+The desktop builds use the Nuvio desktop profile location. The Flatpak shares the existing Nuvio desktop app ID. Back up your profile before switching builds.
 
-#### Beta builds
+### Desktop features
 
-Pre-release builds have their own source. Add it instead of the stable one if you want to try new features early:
+The desktop port combines Enhanced's library, Smart Streams, profiles, add-ons, Live TV, Sports Hub, custom themes and subtitle tools with the native desktop player. Use the player toolbar to host a party and chat. Video settings include HLS quality on supported streams, Anime4K for anime, night mode and audio delay. Seek previews require FFmpeg. Some features depend on your sources, account or platform.
 
-```
-https://github.com/luqmanfadlli/NuvioMobile-Enhanced/raw/refs/heads/enhanced/store-beta.json
-```
-
-Both sources install the same app, so use only one of them on a device. Beta IPAs are also attached to the [pre-releases](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases).
-
-### Android
-
-Grab the APK from [the latest release](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases/latest). Beta APKs are on the [pre-releases](https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases).
+Desktop release notifications require Nuvio to remain running. On Windows enable **Close to tray** in Advanced settings. Linux needs a notification portal. Mobile-only system features such as biometric unlock and iOS widgets vary by device. The following guide describes the mobile version.
 
 ---
 
@@ -306,9 +300,9 @@ Upstream Nuvio has no Live TV. This fork adds the whole feature.
 ## Build from source
 
 ```bash
-git clone https://github.com/luqmanfadlli/NuvioMobile-Enhanced.git
+git clone --branch watch-party https://github.com/bijraj/NuvioMobile-Enhanced.git
 cd NuvioMobile-Enhanced
-git checkout enhanced
+touch local.properties
 ```
 
 ### Android
@@ -335,15 +329,13 @@ env NUVIO_IOS_DISTRIBUTION=full xcodebuild \
   build
 ```
 
-## Staying in sync
+### Desktop and automation
 
-This fork tracks `upstream/cmp-rewrite` and merges upstream releases as they land. If you are working on the fork:
+See the [desktop build guide](desktop/README.md). The [Android](.github/workflows/watch-party-android.yml), [iOS](.github/workflows/watch-party-ios.yml), [Windows](.github/workflows/watch-party-windows.yml) and [Linux](.github/workflows/watch-party-linux.yml) builds run manually from Actions on the `watch-party` branch. The [Android emulator check](.github/workflows/check-party-apk.yml) takes the run ID of the matching successful Android build.
 
-```bash
-git remote add upstream https://github.com/NuvioMedia/NuvioMobile.git
-git fetch upstream
-git merge upstream/cmp-rewrite
-```
+### Source history
+
+The mobile project retains the [original Enhanced history](https://github.com/luqmanfadlli/NuvioMobile-Enhanced) and integrates Watch Party fixes from [bijraj/NuvioMobile](https://github.com/bijraj/NuvioMobile). The desktop Gradle project under `desktop/` is independent. When updating mobile UI or shared party logic, check the matching desktop sources and run both sets of builds.
 
 ---
 
