@@ -85,6 +85,27 @@ internal object DesktopPlayerPictureInPicture {
         restoreOnEdt()
     }
 
+    private var quitting = false
+
+    /** Keep the AWT and PiP hosts alive until mpv and its overlay detach from their native windows. */
+    fun releaseBeforeQuit(quit: () -> Unit) = onEdt {
+        if (quitting) return@onEdt
+        quitting = true
+        val player = controller
+        if (player == null) {
+            quit()
+            return@onEdt
+        }
+        player.releaseBeforeNavigation(
+            onReleased = quit,
+            onReleaseFailed = { message ->
+                // NativePlayerController bounds this wait with its release watchdog.
+                log.w { "Native player shutdown during quit: $message" }
+                quit()
+            },
+        )
+    }
+
     fun release() = onEdt {
         transition = true
         val window = pipWindow

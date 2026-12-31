@@ -42,6 +42,7 @@ import com.nuvio.app.features.plugins.configureDesktopQuickJsLibrary
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.desktop.DesktopAppFullscreenController
 import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.DesktopWindowGeometry
 import com.nuvio.app.features.player.desktop.DesktopWindowModeStorage
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
@@ -141,10 +142,12 @@ fun main(args: Array<String>) {
         )
         val fullscreenController = remember { DesktopAppFullscreenController(windowedPlacement) }
         val quitApplication = {
-            P2pStreamingEngine.shutdown()
-            DiscordPresenceManager.shutdown()
-            SentryInitializer.close()
-            exitApplication()
+            DesktopPlayerPictureInPicture.releaseBeforeQuit {
+                P2pStreamingEngine.shutdown()
+                DiscordPresenceManager.shutdown()
+                SentryInitializer.close()
+                exitApplication()
+            }
         }
         val closeApplication = {
             val window = mainWindow.value
