@@ -1,0 +1,133 @@
+name: Enhanced Watch Party Linux
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: desktop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-party-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux x64 DEB and Flatpak
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare the desktop toolchain
+        run: |
+          bash ./scripts/linux/install-desktop-build-dependencies.sh fakeroot
+          touch local.properties
+          version=$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties)
+          [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]]
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the desktop player and Debian package
+        run: |
+          ./gradlew :composeApp:createReleaseDistributable :composeApp:packageReleaseDeb \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            --max-workers=2 --no-configuration-cache --no-daemon --stacktrace
+          debs=(composeApp/build/compose/binaries/main-release/deb/*.deb)
+          [[ ${#debs[@]} -eq 1 && -s "${debs[0]}" ]]
+          cp "${debs[0]}" Nuvio-Enhanced-Linux-x64.deb
+          bash ./scripts/linux/verify-linux-deb.sh Nuvio-Enhanced-Linux-x64.deb
+          sha256sum Nuvio-Enhanced-Linux-x64.deb >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Nuvio-Enhanced-Linux-x64-DEB
+          path: desktop/Nuvio-Enhanced-Linux-x64.deb
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install Flatpak toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder desktop-file-utils
+
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --system flathub org.gnome.Platform//50 org.gnome.Sdk//50
+          sudo flatpak install -y --system flathub org.freedesktop.Platform.VAAPI.Intel//25.08 || true
+          sudo flatpak install -y --system flathub org.freedesktop.Platform.VAAPI.Nvidia//25.08 || true
+
+      - name: Build Linux Flatpak bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_root="${GITHUB_WORKSPACE}/desktop/composeApp/build/compose/binaries/main-release/app/Nuvio"
+          alt_app_root="${GITHUB_WORKSPACE}/desktop/composeApp/build/compose/binaries/main-release/app/Nuvio/Nuvio"
+          if [[ -d "${alt_app_root}" ]]; then
+            app_root="${alt_app_root}"
+          fi
+
+          if [[ ! -d "${app_root}" ]]; then
+            echo "Expected the Linux app bundle at ${app_root}." >&2
+            find composeApp/build/compose -maxdepth 8 2>/dev/null | head -n 300 >&2
+            exit 1
+          fi
+
+          executable_path="${app_root}/bin/Nuvio"
+          if [[ ! -x "${executable_path}" ]]; then
+            executable_path="${app_root}/bin/nuvio"
+          fi
+          if [[ ! -x "${executable_path}" ]]; then
+            echo "Expected a Linux app executable under ${app_root}/bin." >&2
+            find "${app_root}" -maxdepth 4 2>/dev/null | head -n 300 >&2
+            exit 1
+          fi
+
+          # ReleaseImage has already merged all dependencies into one launcher JAR.
+          cfg="$app_root/lib/app/Nuvio.cfg"
+          grep -Fxq 'app.classpath=$APPDIR/Nuvio-app.jar' "$cfg"
+          jar tf "$app_root/lib/app/Nuvio-app.jar" > "$RUNNER_TEMP/classes.list"
+          grep -Fxq 'com/nuvio/app/features/party/PartyServerPolicyKt.class' "$RUNNER_TEMP/classes.list"
+          mkdir -p flatpak
+          cp ./scripts/linux/nuvio-launcher.sh flatpak/nuvio-launcher.sh
+          cp ./scripts/linux/linux-shortcut-definition.sh flatpak/linux-shortcut-definition.sh
+          cp ./scripts/linux/com.nuvio.media.desktop.metainfo.xml flatpak/com.nuvio.media.desktop.metainfo.xml
+          chmod +x flatpak/nuvio-launcher.sh
+          release_date="$(date -u +%F)"
+          sed -i "s|version=\"0.0.0\"|version=\"${RELEASE_VERSION}\"|" flatpak/com.nuvio.media.desktop.metainfo.xml
+          sed -i "s|date=\"1970-01-01\"|date=\"${release_date}\"|" flatpak/com.nuvio.media.desktop.metainfo.xml
+
+          cp ./scripts/linux/nuvio-flatpak.yml flatpak/nuvio-flatpak.yml
+          sed -i "s|\${app_root}|${app_root}|g" flatpak/nuvio-flatpak.yml
+
+          flatpak-builder --repo=flatpak-repo --force-clean flatpak-build flatpak/nuvio-flatpak.yml
+          flatpak build-bundle flatpak-repo "Nuvio-Linux-x86_64-${RELEASE_VERSION}.flatpak" com.nuvio.media.desktop
+
+      - name: Verify Flatpak
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak_path="Nuvio-Linux-x86_64-${RELEASE_VERSION}.flatpak"
+          if [[ ! -f "${flatpak_path}" ]]; then
+            echo "Expected Flatpak bundle was not produced: ${flatpak_path}" >&2
+            exit 1
+          fi
+          sha256sum "${flatpak_path}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: Nuvio-Enhanced-Linux-x64-Flatpak
+          path: desktop/Nuvio-Linux-x86_64-${{ env.RELEASE_VERSION }}.flatpak
+          if-no-files-found: error
+          retention-days: 14
