@@ -74,6 +74,8 @@ import nuvio.composeapp.generated.resources.party_join_description
 import nuvio.composeapp.generated.resources.party_join_title
 import nuvio.composeapp.generated.resources.party_joined_title
 import nuvio.composeapp.generated.resources.party_seats
+import nuvio.composeapp.generated.resources.party_server_guidance
+import com.nuvio.app.features.settings.activeServerHost
 import nuvio.composeapp.generated.resources.party_title
 import nuvio.composeapp.generated.resources.party_watch_with_party
 import org.jetbrains.compose.resources.stringResource
@@ -398,7 +400,11 @@ private fun JoinContent(
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = stringResource(Res.string.party_join_description),
+                        text = if (available) {
+                            stringResource(Res.string.party_join_description)
+                        } else {
+                            stringResource(Res.string.party_server_guidance, activeServerHost())
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = tokens.colors.textSecondary,
                         textAlign = TextAlign.Center,

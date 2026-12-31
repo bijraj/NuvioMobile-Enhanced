@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Groups
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
@@ -59,6 +60,7 @@ import org.jetbrains.compose.resources.stringResource
 
 internal sealed class SettingsSearchTarget {
     data class Page(val page: SettingsPage) : SettingsSearchTarget()
+    object WatchParty : SettingsSearchTarget()
     object Collections : SettingsSearchTarget()
     object SwitchProfile : SettingsSearchTarget()
     object CheckForUpdates : SettingsSearchTarget()
@@ -67,6 +69,7 @@ internal sealed class SettingsSearchTarget {
 internal val SettingsSearchTarget.icon: ImageVector
     get() = when (this) {
         is SettingsSearchTarget.Page -> page.icon
+        SettingsSearchTarget.WatchParty -> Icons.Rounded.Groups
         SettingsSearchTarget.Collections -> Icons.Default.CollectionsBookmark
         SettingsSearchTarget.SwitchProfile -> Icons.Default.People
         SettingsSearchTarget.CheckForUpdates -> Icons.Default.CloudDownload
@@ -219,6 +222,21 @@ internal fun settingsSearchEntries(
         title = accountPage,
         description = stringResource(Res.string.compose_settings_root_account_description),
         category = accountCategory,
+    )
+    add(
+        key = "active-server",
+        title = stringResource(Res.string.settings_active_server),
+        page = accountPage,
+        category = accountCategory,
+        target = SettingsSearchTarget.Page(SettingsPage.Account),
+    )
+    add(
+        key = "watch-party",
+        title = stringResource(Res.string.party_join_title),
+        description = stringResource(Res.string.party_settings_description),
+        page = stringResource(Res.string.party_title),
+        category = accountCategory,
+        target = SettingsSearchTarget.WatchParty,
     )
     addPage(
         page = SettingsPage.TraktAuthentication,

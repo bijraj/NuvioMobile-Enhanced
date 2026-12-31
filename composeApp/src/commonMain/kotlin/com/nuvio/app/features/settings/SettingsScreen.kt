@@ -101,7 +101,6 @@ import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
-import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.Res
@@ -116,12 +115,6 @@ import org.jetbrains.compose.resources.stringResource
 private val SettingsSearchRevealThreshold = 28.dp
 private const val SettingsSearchRevealAnimationMillis = 240L
 private const val SettingsSearchRevealHapticDelayMillis = 90L
-
-@Composable
-private fun watchPartyRow(onClick: () -> Unit): (() -> Unit)? {
-    val available by PartyRepository.available.collectAsStateWithLifecycle()
-    return onClick.takeIf { available }
-}
 
 private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
@@ -652,6 +645,7 @@ private fun MobileSettingsScreen(
                 }
                 SettingsSearchTarget.Collections -> onCollectionsClick()
                 SettingsSearchTarget.SwitchProfile -> onSwitchProfile?.invoke()
+                SettingsSearchTarget.WatchParty -> onWatchPartyClick()
                 SettingsSearchTarget.CheckForUpdates -> onCheckForUpdatesClick?.invoke()
             }
         }
@@ -669,7 +663,6 @@ private fun MobileSettingsScreen(
             }
         }
 
-        val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
         val profileDrawsOwnChrome = page == SettingsPage.Profile && showInternalHeader && !LocalUseNativeNavigation.current
         ProfileInsightsPullToRefresh(enabled = page == SettingsPage.Profile) {
         NuvioScreen(
@@ -723,7 +716,7 @@ private fun MobileSettingsScreen(
                             } else {
                                 null
                             },
-                            onWatchPartyClick = watchPartyRowClick,
+                            onWatchPartyClick = onWatchPartyClick,
                         )
                     }
                 }
@@ -1106,6 +1099,7 @@ private fun TabletSettingsScreen(
                     }
                     SettingsSearchTarget.Collections -> onCollectionsClick()
                     SettingsSearchTarget.SwitchProfile -> onSwitchProfile?.invoke()
+                    SettingsSearchTarget.WatchParty -> onWatchPartyClick()
                     SettingsSearchTarget.CheckForUpdates -> onCheckForUpdatesClick?.invoke()
                 }
             }
@@ -1139,7 +1133,6 @@ private fun TabletSettingsScreen(
                     listState.animateScrollToItem(0)
                 }
             }
-            val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
             ProfileInsightsPullToRefresh(enabled = page == SettingsPage.Profile) {
             NuvioReorderableLazyColumn(
                 state = listState,
@@ -1205,7 +1198,7 @@ private fun TabletSettingsScreen(
                                 } else {
                                     null
                                 },
-                                onWatchPartyClick = watchPartyRowClick,
+                                onWatchPartyClick = onWatchPartyClick,
                                 category = activeCategory,
                             )
                         }

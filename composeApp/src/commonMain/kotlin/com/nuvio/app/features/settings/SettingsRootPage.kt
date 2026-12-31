@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.AppLoadingProfileAvatar
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.nuvio
@@ -64,9 +65,17 @@ internal fun LazyListScope.settingsRootContent(
                         )
                         if (onWatchPartyClick != null) {
                             SettingsGroupDivider(isTablet = isTablet)
+                            val available by PartyRepository.available.collectAsStateWithLifecycle()
+                            val state by PartyRepository.state.collectAsStateWithLifecycle()
                             SettingsNavigationRow(
-                                title = stringResource(Res.string.party_title),
-                                description = stringResource(Res.string.party_settings_description),
+                                title = stringResource(
+                                    if (state.party == null) Res.string.party_join_title else Res.string.party_title,
+                                ),
+                                description = if (available) {
+                                    stringResource(Res.string.party_active_server, activeServerHost())
+                                } else {
+                                    stringResource(Res.string.party_server_unavailable, activeServerHost())
+                                },
                                 icon = Icons.Rounded.Groups,
                                 isTablet = isTablet,
                                 onClick = onWatchPartyClick,
