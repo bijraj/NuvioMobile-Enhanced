@@ -42,7 +42,7 @@ jobs:
       - name: Prepare an isolated display and a silent three-colour video
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick xauth xvfb xdotool x11-utils x11-apps dbus-x11 openbox libgl1-mesa-dri libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6 gstreamer1.0-plugins-good gstreamer1.0-libav glib-networking
+          sudo apt-get install -y --no-install-recommends ffmpeg imagemagick xauth cage xwayland xdotool x11-utils dbus-x11 python3-xlib libgl1-mesa-dri libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6 gstreamer1.0-plugins-good gstreamer1.0-libav glib-networking
           ffmpeg -loglevel error -f lavfi -i color=red:s=960x540:d=1 -f lavfi -i color=lime:s=960x540:d=1 -f lavfi -i color=blue:s=960x540:d=1 -filter_complex '[0:v][1:v][2:v]concat=n=3:v=1:a=0,loop=loop=24:size=75:start=0,setpts=N/(25*TB)' -movflags +faststart -pix_fmt yuv420p -c:v libx264 -preset ultrafast -t 60 sample.mp4
 
       - name: Launch the desktop UI and check for decoded frames
@@ -58,11 +58,22 @@ jobs:
           cat > smoke.sh <<'SH'
           #!/bin/bash
           set -euo pipefail
-          openbox > /tmp/wm.log 2>&1 &
-          wm=$!
+          unset WAYLAND_DISPLAY
+          export GDK_BACKEND=x11
+          echo "Isolated player display $DISPLAY"
           pid=
           close_window() {
-            xdotool key --clearmodifiers alt+F4 || true
+            # Send the same window-close request as a normal X11 window manager.
+            /usr/bin/python3 - "$window" <<'PYTHON'
+          from Xlib import X, display, protocol
+          from sys import argv
+          d=display.Display()
+          w=d.create_resource_object("window",int(argv[1]))
+          w.send_event(protocol.event.ClientMessage(window=w, client_type=d.intern_atom("WM_PROTOCOLS"),
+              data=(32, [d.intern_atom("WM_DELETE_WINDOW"),X.CurrentTime,0,0,0])))
+          d.sync()
+          d.close()
+          PYTHON
             for retry in {1..60}; do
               kill -0 "$pid" 2>/dev/null || break
               sleep 0.25
@@ -79,15 +90,15 @@ jobs:
           cleanup() {
             if [[ -n "$pid" ]]; then close_window; fi
             if [[ -n "${server:-}" ]]; then kill "$server" || true; fi
-            kill "$wm" || true
+
           }
           trap cleanup EXIT
           image/opt/nuvio/bin/Nuvio >evidence/entry.log 2>&1 &
           pid=$!
-          timeout 60 xdotool search --sync --onlyvisible --name '^Nuvio$'
+          window=$(timeout 60 xdotool search --sync --onlyvisible --name '^Nuvio$' | head -1)
           sleep 12
           kill -0 "$pid"
-          xwd -silent -root | convert xwd:- -resize 960x evidence/entry.png
+          import -silent -window "$window" -resize 960x evidence/entry.png
           close_window
           mkdir fixture
           mv sample.mp4 fixture/
@@ -100,16 +111,13 @@ jobs:
           export NUVIO_DESKTOP_SMOKE_PLAYER_URL="http://127.0.0.1:8766/sample.mp4"
           image/opt/nuvio/bin/Nuvio >evidence/player.log 2>&1 &
           pid=$!
-          timeout 60 xdotool search --sync --onlyvisible --name '^Nuvio Player Smoke$'
+          window=$(timeout 60 xdotool search --sync --onlyvisible --name '^Nuvio Player Smoke$' | head -1)
           for i in {1..36}; do
             kill -0 "$pid"
             sleep 0.55
             if [[ $i == 16 ]]; then xwininfo -root -tree >evidence/tree.log; fi
-            # Capture mpv's embedded AWT canvas. Reading the root window can capture the
-            # transparent WebKit controls alone. Measure the pixels before any resampling.
-            wid=$(sed -n 's/.*embedding into X11 wid=//p' evidence/player.log | head -1)
-            if [[ ! $wid =~ ^[0-9]+$ ]]; then continue; fi
-            xwd -silent -id "$wid" | convert xwd:- -alpha off /tmp/frame.png
+            # Capture the complete window through XWayland with the native controls composited.
+            import -silent -window "$window" /tmp/frame.png
             colour=$(convert /tmp/frame.png -gravity center -crop 320x180+0+0 +repage -depth 8 rgb:- | python3 -c '
           import sys
           data=sys.stdin.buffer.read()
@@ -134,7 +142,11 @@ jobs:
           cp /tmp/frame.png evidence/last.png
           exit 1
           SH
-          timeout -k 3 180 xvfb-run -a -s "-screen 0 1280x800x24 +extension GLX" dbus-run-session -- bash smoke.sh
+          export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
+          export WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=cage
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/nuvio-runtime"
+          install -d -m 700 "$XDG_RUNTIME_DIR"
+          timeout -k 3 180 dbus-run-session -- cage -- bash smoke.sh
           if grep -E 'Exception in thread|NoClassDefFoundError|UnsatisfiedLinkError|A fatal error has been detected|X Error of failed request|Native player shutdown during quit' evidence/*.log; then exit 1; fi
 
       - uses: actions/upload-artifact@v7
